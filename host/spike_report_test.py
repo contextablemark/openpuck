@@ -61,3 +61,21 @@ def test_baseline_delta():
     row = next(r for r in rows if r["name"] == "alloc_failed_per_session_delta")
     assert row["passed"] is False
     assert sr.exit_code(rows) == 1
+
+
+def test_notready_counts_as_drop():
+    lines = [
+        "I (100) spike_soak: EVT soak cycle=1 start",
+        "I (20100) spike_soak: EVT soak cycle=1 notready t=20000",
+        "I (20200) spike_soak: EVT soak cycle=1 stopped t=20100",
+    ]
+    assert sr.parse_lines(lines)["drops"] == 1
+
+
+def test_no_session_exits_2(tmp_path):
+    out = str(tmp_path / "o")
+    assert sr.main(["--from-log", _log("boot1.log"), "--label", "B", "--out", out]) == 2
+    out2 = str(tmp_path / "o2")
+    assert sr.main(["--from-log", _log("sanity-cycle01.log"), "--label", "T", "--out", out2]) == 0
+    # in-place re-analysis
+    assert sr.main(["--from-log", os.path.join(out2, "raw.log"), "--label", "T", "--out", out2]) == 0

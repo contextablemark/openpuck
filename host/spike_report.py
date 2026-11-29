@@ -34,7 +34,9 @@ DROP_MARKERS = (
     "agent session check api key",
 )
 KV = re.compile(r"(\w+)=([^\s]+)")
-SOAK = re.compile(r"EVT soak cycle=(\d+) (start|stopped)")
+SOAK = re.compile(r"EVT soak cycle=(\d+) (start|ready|notready|stopped)\b")
+SOAK_DONE = "EVT soak done"
+SOAK_FAILED = "EVT soak failed"
 WINDOW = re.compile(r"EVT obk window (open|close) (.*)")
 OBK_CYCLE = re.compile(r"EVT obk cycle=(\d+)")
 SETTINGS = "SettingsApplied -- session #"
@@ -76,6 +78,7 @@ def parse_lines(lines):
     cur = None
     alloc_total = alloc_in_windows = 0
     in_window = False
+    soak_done = soak_failed = False
     windows = []
     obk_cycles = set()
     implicit = {"started": True, "markers": 0, "settings": 0, "start_alloc": 0, "mid_alloc": 0}
@@ -84,12 +87,21 @@ def parse_lines(lines):
         m = SOAK.search(line)
         if m:
             soak = True
-            if m.group(2) == "start":
+            kind = m.group(2)
+            if kind == "start":
                 cur = {"started": True, "markers": 0, "settings": 0, "start_alloc": 0, "mid_alloc": 0}
                 cycles.append(cur)
-            else:
+            elif kind == "notready":
+                # session never reached ready: a total session failure
+                if cur is not None:
+                    cur["markers"] += 1
+            elif kind == "stopped":
                 cur = None
             continue
+        if SOAK_DONE in line:
+            soak_done = True
+        if SOAK_FAILED in line:
+            soak_failed = True
         target = cur if soak else implicit
         if " TLM " in line:
             tlm.append(dict(KV.findall(line.split(" TLM ", 1)[1])))
@@ -144,7 +156,9 @@ def parse_lines(lines):
         if _num(a.get("up")) is not None and _num(b.get("up")) is not None and _num(b["up"]) < _num(a["up"])
     )
     return {
-        "cycles": len(cycles),
+        "cycles": len(cycles) if soak else 0,
+        "soak_done": soak_done,
+        "soak_failed": soak_failed,
         "sessions": sessions,
         "drops": sum(1 for c in cycles if c["markers"] >= 1),
         "alloc_failed_total": alloc_total,
@@ -208,6 +222,9 @@ def verdict(summary, baseline=None, face_compare=False):
         _row("drop", summary["playback_drop"], baseline["playback_drop"] if baseline else None, True,
              summary["playback_drop"] <= MAX_PLAYBACK_DROP),
     ]
+    rows.append(_row("sessions", summary["sessions"], None, False, None))
+    rows.append(_row("cycles", summary.get("cycles", 0), None, False, None))
+    rows.append(_row("soak_done", "yes" if summary.get("soak_done") else "no", None, False, None))
     if baseline:
         delta = max(
             _per_session(summary, "alloc_failed_start") - _per_session(baseline, "alloc_failed_start"),
@@ -216,7 +233,9 @@ def verdict(summary, baseline=None, face_compare=False):
         rows.append(_row("alloc_failed_per_session_delta", round(delta, 2), 0, True,
                          delta <= MAX_ALLOC_FAILED_PER_SESSION_DELTA))
     else:
-        rows.append(_row("alloc_failed_per_session_delta", None, None, False, None))
+        own = "start %.2f / mid %.2f" % (_per_session(summary, "alloc_failed_start"),
+                                         _per_session(summary, "alloc_failed_mid"))
+        rows.append(_row("alloc_failed_per_session_delta", own, None, False, None))
     b = baseline or {}
     dmamins = [w["dmamin"] for w in summary["windows"] if w["dmamin"] is not None]
     bdma = [w["dmamin"] for w in b.get("windows", []) if w["dmamin"] is not None]
@@ -289,9 +308,11 @@ def main(argv=None):
     raw = os.path.join(a.out, "raw.log")
     try:
         if a.from_log:
-            shutil.copyfile(a.from_log, raw)
+            if not (os.path.exists(raw) and os.path.samefile(a.from_log, raw)):
+                shutil.copyfile(a.from_log, raw)
         else:
             import spike_capture
+            open(raw, "w").close()  # fresh capture, never append to an old one
             if spike_capture.capture(a.port, a.minutes, raw) != 0:
                 print("capture failed", file=sys.stderr)
                 return 2
@@ -300,9 +321,14 @@ def main(argv=None):
     except (OSError, ValueError, KeyError) as e:
         print("cannot run: %s" % e, file=sys.stderr)
         return 2
-    if summary["tlm_samples"] == 0 and summary["sessions"] == 0 and summary["alloc_failed_total"] == 0:
-        print("empty log: %s" % raw, file=sys.stderr)
+    if summary.get("soak_failed"):
+        print("soak failed (EVT soak failed in log): %s" % raw, file=sys.stderr)
         return 2
+    if summary["sessions"] == 0:
+        print("no session in log (nothing to judge): %s" % raw, file=sys.stderr)
+        return 2
+    if a.face_compare and not baseline:
+        print("warning: --face-compare needs --baseline; ignoring", file=sys.stderr)
 
     with open(os.path.join(a.out, "summary.json"), "w") as f:
         f.write(to_json(summary, a.label))
