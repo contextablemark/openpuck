@@ -42,6 +42,9 @@ PROMPT_BLOCK(full_duplex_md);
 #endif
 PROMPT_BLOCK(boundaries_md);
 PROMPT_BLOCK(session_md);
+#if CONFIG_OPENBOT_PERSONA /* openbot-puck hook */
+PROMPT_BLOCK(openbot_identity_md);
+#endif /* openbot-puck hook */
 
 typedef struct {
     const char *start;
@@ -61,7 +64,11 @@ typedef struct {
  */
 static const block_t s_blocks[] = {
     { formatting_md_start,   formatting_md_end,   false },
+#if CONFIG_OPENBOT_PERSONA /* openbot-puck hook */
+    { openbot_identity_md_start, openbot_identity_md_end, false },
+#else /* openbot-puck hook */
     { identity_md_start,     identity_md_end,     false },
+#endif /* openbot-puck hook */
     { conversation_md_start, conversation_md_end, false },
     { speaking_md_start,     speaking_md_end,     false },
     { substance_md_start,    substance_md_end,    false },
