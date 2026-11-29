@@ -209,6 +209,22 @@ static void obk_timeout(void)
     check("obk_timeout", ok);
 }
 
+static void obk_trickle_timeout(void)
+{
+    obk_run_t r;
+    char body[400];
+    int ok;
+
+    begin();
+    memset(body, ' ', sizeof(body) - 1);
+    body[sizeof(body) - 1] = '\0';
+    fake_http_push_trickle(200, body, 500);
+    ok = obk_get_run("c-1", "r-1", &r) == ESP_ERR_TIMEOUT;
+    ok &= fake_now_us() <= 10500000;
+    ok &= fake_http_last_set_timeout_ms() <= 10000 && fake_http_last_set_timeout_ms() > 0;
+    check("obk_trickle_timeout", ok);
+}
+
 static void no_origin_header(void)
 {
     obk_send_t s;
@@ -246,8 +262,9 @@ int main(void)
     list_mine_absent();
     obk_body_cap();
     obk_timeout();
+    obk_trickle_timeout();
     no_origin_header();
 
-    printf("%d/10 passed\n", total - failures);
-    return (failures == 0 && total == 10) ? 0 : 1;
+    printf("%d/%d passed\n", total - failures, total);
+    return (failures == 0 && total == 11) ? 0 : 1;
 }

@@ -58,6 +58,25 @@ void obk_client_close(void)
 }
 
 /*
+ * Charge the next blocking step against the overall budget: fail with
+ * ESP_ERR_TIMEOUT once the deadline has passed, otherwise cap the transport's
+ * per-operation timeout at the time left, so no single step can overrun it.
+ */
+static esp_err_t arm_step(int64_t deadline)
+{
+    int64_t left_us = deadline - esp_timer_get_time();
+    if (left_us <= 0) {
+        return ESP_ERR_TIMEOUT;
+    }
+    int ms = (int)((left_us + 999) / 1000);
+    if (ms > OBK_TIMEOUT_MS) {
+        ms = OBK_TIMEOUT_MS;
+    }
+    esp_http_client_set_timeout_ms(s_client, ms);
+    return ESP_OK;
+}
+
+/*
  * One request, start to finish. On ESP_OK the body is in s_body, NUL-terminated
  * (*len bytes), and *http is the status. *truncated is set when the body was cut
  * at the buffer.
@@ -104,10 +123,18 @@ static esp_err_t request(esp_http_client_method_t method, const char *path,
         esp_http_client_delete_header(s_client, "Idempotency-Key");
     }
 
+    /* The 10 s budget covers the whole request: it is re-checked after every
+     * step, and each blocking step is given only the time that is left. */
+    if ((err = arm_step(deadline)) != ESP_OK) {
+        goto done;
+    }
     err = esp_http_client_open(s_client, body_len);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "open failed: %s", esp_err_to_name(err));
         err = ESP_FAIL;
+        goto done;
+    }
+    if ((err = arm_step(deadline)) != ESP_OK) {
         goto done;
     }
     if (body_len > 0 && esp_http_client_write(s_client, body, body_len) != body_len) {
@@ -117,12 +144,12 @@ static esp_err_t request(esp_http_client_method_t method, const char *path,
     }
 
     int64_t hdr;
-    while ((hdr = esp_http_client_fetch_headers(s_client)) == -ESP_ERR_HTTP_EAGAIN) {
-        if (esp_timer_get_time() >= deadline) {
-            err = ESP_ERR_TIMEOUT;
+    do {
+        if ((err = arm_step(deadline)) != ESP_OK) {
             goto done;
         }
-    }
+        hdr = esp_http_client_fetch_headers(s_client);
+    } while (hdr == -ESP_ERR_HTTP_EAGAIN);
     if (hdr < 0) {
         ESP_LOGE(TAG, "fetch_headers failed: %d", (int)hdr);
         err = ESP_FAIL;
@@ -133,12 +160,11 @@ static esp_err_t request(esp_http_client_method_t method, const char *path,
     size_t cap = OBK_BODY_CAP - 1;
     size_t used = 0;
     while (used < cap) {
+        if ((err = arm_step(deadline)) != ESP_OK) {
+            goto done;
+        }
         int n = esp_http_client_read(s_client, s_body + used, (int)(cap - used));
         if (n == -ESP_ERR_HTTP_EAGAIN) {
-            if (esp_timer_get_time() >= deadline) {
-                err = ESP_ERR_TIMEOUT;
-                goto done;
-            }
             continue;
         }
         if (n < 0) {

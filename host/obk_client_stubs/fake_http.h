@@ -24,6 +24,10 @@ void fake_http_push_filler(int status, size_t len, bool chunked);
  * -ESP_ERR_HTTP_EAGAIN and advance the clock 1 s per call. */
 void fake_http_push_stall(void);
 
+/* A server that dribbles: the body is read 1 byte per call and every read
+ * advances the clock ms_per_read ms. */
+void fake_http_push_trickle(int status, const char *body, int ms_per_read);
+
 /* Opens since the last reset. */
 int fake_http_requests(void);
 /* Opens that needed a fresh connection: the first after init, close or cleanup. */
@@ -38,6 +42,8 @@ const char *fake_http_body(void);
 
 /* From the config passed to the last esp_http_client_init(). */
 int fake_http_timeout_ms(void);
+/* The last esp_http_client_set_timeout_ms() value, or -1 if never called. */
+int fake_http_last_set_timeout_ms(void);
 bool fake_http_bundle_attached(void);
 
 int64_t fake_now_us(void);

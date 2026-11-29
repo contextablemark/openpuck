@@ -45,6 +45,7 @@ typedef struct {
     size_t len;
     bool chunked;
     bool stall;
+    int trickle_ms;
 } response_t;
 
 struct esp_http_client {
@@ -70,6 +71,7 @@ static const char *s_method;
 static char *s_body;
 static size_t s_body_len;
 static int s_timeout_ms;
+static int s_set_timeout_ms = -1;
 static bool s_bundle;
 static int64_t s_now_us;
 
@@ -138,6 +140,7 @@ void fake_http_reset(void)
     s_body = NULL;
     s_body_len = 0;
     s_timeout_ms = 0;
+    s_set_timeout_ms = -1;
     s_bundle = false;
     s_now_us = 0;
 }
@@ -154,6 +157,12 @@ void fake_http_push_filler(int status, size_t len, bool chunked)
     memset(body, 'x', len);
     body[len] = '\0';
     push((response_t){ .status = status, .body = body, .len = len, .chunked = chunked });
+}
+
+void fake_http_push_trickle(int status, const char *body, int ms_per_read)
+{
+    push((response_t){ .status = status, .body = xstrdup(body),
+                       .len = strlen(body), .trickle_ms = ms_per_read });
 }
 
 void fake_http_push_stall(void)
@@ -178,6 +187,7 @@ const char *fake_http_url(void) { return s_url; }
 const char *fake_http_method(void) { return s_method; }
 const char *fake_http_body(void) { return s_body != NULL ? s_body : ""; }
 int fake_http_timeout_ms(void) { return s_timeout_ms; }
+int fake_http_last_set_timeout_ms(void) { return s_set_timeout_ms; }
 bool fake_http_bundle_attached(void) { return s_bundle; }
 int64_t fake_now_us(void) { return s_now_us; }
 
@@ -294,6 +304,13 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
     s_timeout_ms = config->timeout_ms;
     s_bundle = config->crt_bundle_attach != NULL;
     return c;
+}
+
+esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t client, int timeout_ms)
+{
+    (void)client;
+    s_set_timeout_ms = timeout_ms;
+    return ESP_OK;
 }
 
 esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url)
@@ -420,6 +437,12 @@ int esp_http_client_read(esp_http_client_handle_t client, char *buffer, int len)
     }
     size_t left = client->resp.len - client->pos;
     size_t n = len < 0 ? 0 : (size_t)len;
+    if (client->resp.trickle_ms > 0 && left > 0) {
+        s_now_us += (int64_t)client->resp.trickle_ms * 1000;
+        if (n > 1) {
+            n = 1;
+        }
+    }
     if (n > READ_CHUNK) {
         n = READ_CHUNK;
     }
