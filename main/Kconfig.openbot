@@ -44,10 +44,11 @@ menu "OpenBot Puck spike (Milestone 1)"
             unchanged. All arms of an experiment must use the same setting,
             because speaker level changes how much echo reaches the microphone
             and therefore how much audio goes up the network during replies.
-            A voice request still saves its level to NVS as usual; a saved
-            level from a silent build will be 0's clamp target only while the
-            switch is on, and turning the switch off restores normal clamping
-            of the saved level.
+            Volume requests are no-ops while the switch is on: every level
+            clamps to 0, which equals the current level, so
+            audio_io_set_volume_live() returns early and nothing is written to
+            the codec or to NVS. The agent may answer "Already at maximum
+            volume, 0". Turning the switch off restores normal clamping.
 
     config OPENBOT_SPIKE_DUAL
         bool "Experiment 1: OpenBot TLS connection during a live Deepgram session"

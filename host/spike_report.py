@@ -53,7 +53,8 @@ SETTINGS = "SettingsApplied -- session #"
 RST = "rst:0x"
 BOOT_IDF = "boot: ESP-IDF"
 CPU_START = "cpu_start: "
-PANIC_MARKERS = ("Guru Meditation", "abort() was called", "***ERROR*** A stack overflow")
+PANIC_MARKERS = ("Guru Meditation", "abort() was called", "***ERROR*** A stack overflow",
+                 "assert failed:")
 BACKTRACE = "Backtrace:"
 # The last key the firmware prints on the TLM line; a line without it was cut off.
 TLM_LAST_KEY = "wd="

@@ -147,6 +147,13 @@ def test_panic_counted_once_and_wdt_backtrace_labelled():
     assert (s["panics"], s["wdt_backtraces"]) == (1, 1)
 
 
+def test_assert_failed_counts_as_panic_not_wdt():
+    s = sr.parse_lines(["I (1) main: TLM up=1.0 wd=0",
+                        "assert failed: foo bar.c:12 (x)",
+                        "Backtrace: 0x4037a2b1:0x3ffb1f50"])
+    assert (s["panics"], s["wdt_backtraces"]) == (1, 0)
+
+
 def test_cut_off_tlm_line_is_not_a_reboot():
     lines = [
         "I (1000) main: TLM up=1234.5 sess=ready wd=0",
