@@ -31,11 +31,23 @@ static const char *TAG = "obk_spike";
 #define MIDTURN_POLL_MS  5000
 #define COLLIDE_WAIT_MS  400
 #define COLLIDE_POLL_MS  2000
+#define STALE_MS_COLLIDE 500
+#define STALE_MS_MIDTURN 1500
+
+typedef struct {
+    obk_send_t send;
+    esp_err_t send_err;
+    obk_list_t list;
+    char outcome[16];
+    int polls;
+} cycle_result_t;
 
 static TaskHandle_t s_task;
 static volatile uint32_t s_cycle;
 static uint32_t s_boot_random;
 static char s_conv[64];
+static cycle_result_t *s_res;
+static volatile uint32_t s_hook_ms;
 
 static esp_timer_handle_t s_timer;
 static volatile uint32_t s_dma_min;
@@ -68,6 +80,7 @@ static void win_open(uint32_t cycle, const char *what)
 #endif
     s_dma_min = UINT32_MAX;
     s_int_min = UINT32_MAX;
+    sample_cb(NULL); /* so a window shorter than one tick has real minima */
     s_win_cycle = cycle;
     s_win_what = what;
     ESP_LOGI(TAG, "EVT obk window open cycle=%u what=%s", (unsigned)cycle, what);
@@ -102,14 +115,6 @@ static void ensure_conversation(uint32_t cycle)
         ESP_LOGW(TAG, "create failed: %s", esp_err_to_name(err));
     }
 }
-
-typedef struct {
-    obk_send_t send;
-    esp_err_t send_err;
-    obk_list_t list;
-    char outcome[16];
-    int polls;
-} cycle_result_t;
 
 static int step_http(esp_err_t err, int http)
 {
@@ -156,6 +161,7 @@ static void log_cycle(uint32_t cycle, uint32_t t0, const cycle_result_t *r)
              r->send.run_id[0] != '\0' ? r->send.run_id : "-", r->polls,
              r->outcome[0] != '\0' ? r->outcome : "-",
              (unsigned)r->list.reply_len, (unsigned)(now_ms() - t0));
+    ESP_LOGI(TAG, "EVT obk stack hwm=%u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }
 
 static bool sent_ok(const cycle_result_t *r)
@@ -166,50 +172,50 @@ static bool sent_ok(const cycle_result_t *r)
 #if CONFIG_OPENBOT_DUAL_ARM_MIDTURN
 static void arm_midturn(uint32_t cycle, const char *msg_id)
 {
-    static cycle_result_t r;
-    memset(&r, 0, sizeof(r));
+    cycle_result_t *r = s_res;
+    memset(r, 0, sizeof(*r));
     const uint32_t t0 = now_ms();
 
     vTaskDelay(pdMS_TO_TICKS(MIDTURN_WAIT_MS));
     obk_client_close();
-    do_send(cycle, msg_id, &r);
-    if (sent_ok(&r)) {
+    do_send(cycle, msg_id, r);
+    if (sent_ok(r)) {
         const uint32_t t_poll = now_ms();
         for (;;) {
             vTaskDelay(pdMS_TO_TICKS(MIDTURN_POLL_MS));
-            if (poll_once(cycle, r.send.run_id, &r) || now_ms() - t_poll >= RUN_LIMIT_MS) break;
+            if (poll_once(cycle, r->send.run_id, r) || now_ms() - t_poll >= RUN_LIMIT_MS) break;
         }
-        do_list(cycle, msg_id, &r);
+        do_list(cycle, msg_id, r);
     }
-    log_cycle(cycle, t0, &r);
+    log_cycle(cycle, t0, r);
 }
 #endif
 
 #if CONFIG_OPENBOT_DUAL_ARM_COLLIDE
 static void arm_collide(uint32_t cycle, const char *msg_id)
 {
-    static cycle_result_t r;
-    memset(&r, 0, sizeof(r));
+    cycle_result_t *r = s_res;
+    memset(r, 0, sizeof(*r));
     const uint32_t t0 = now_ms();
 
     obk_client_close();
     vTaskDelay(pdMS_TO_TICKS(COLLIDE_WAIT_MS));
-    do_send(cycle, msg_id, &r);
-    if (sent_ok(&r)) {
+    do_send(cycle, msg_id, r);
+    if (sent_ok(r)) {
         bool started = false;
         bool have_outcome = false;
         for (;;) {
             vTaskDelay(pdMS_TO_TICKS(COLLIDE_POLL_MS));
-            if (!have_outcome) have_outcome = poll_once(cycle, r.send.run_id, &r);
+            if (poll_once(cycle, r->send.run_id, r)) have_outcome = true;
             const uint32_t el = now_ms() - t0;
             if (session_ctl_is_running()) started = true;
             bool over = started ? !session_ctl_is_running() : el >= RUN_LIMIT_MS;
             if (over && (have_outcome || el >= RUN_LIMIT_MS)) break;
             if (el >= COLLIDE_CAP_MS) break;
         }
-        do_list(cycle, msg_id, &r);
+        do_list(cycle, msg_id, r);
     }
-    log_cycle(cycle, t0, &r);
+    log_cycle(cycle, t0, r);
 }
 #endif
 
@@ -230,6 +236,22 @@ static void spike_task(void *arg)
 #endif
         if (!run_arm) continue;
 
+#if CONFIG_OPENBOT_DUAL_ARM_MIDTURN
+        const uint32_t stale_ms = STALE_MS_MIDTURN;
+#else
+        const uint32_t stale_ms = STALE_MS_COLLIDE;
+#endif
+        const uint32_t late = now_ms() - s_hook_ms;
+#if !CONFIG_OPENBOT_ONE_AT_A_TIME
+        if (late > stale_ms) {
+            ESP_LOGW(TAG, "EVT obk skip cycle=%u late_ms=%u", (unsigned)cycle, (unsigned)late);
+            continue;
+        }
+#else
+        (void)late;
+        (void)stale_ms;
+#endif
+
         ensure_conversation(cycle);
         if (s_conv[0] == '\0') continue;
 
@@ -244,12 +266,14 @@ static void spike_task(void *arg)
 
 static void hook_before_start(uint32_t cycle)
 {
+    s_hook_ms = now_ms();
     s_cycle = cycle;
     if (s_task) xTaskNotify(s_task, HOOK_BEFORE, eSetBits);
 }
 
 static void hook_on_ready(uint32_t cycle)
 {
+    s_hook_ms = now_ms();
     s_cycle = cycle;
     if (s_task) xTaskNotify(s_task, HOOK_READY, eSetBits);
 }
@@ -263,9 +287,20 @@ void obk_spike_start(void)
         ESP_LOGE(TAG, "sampler timer failed");
         return;
     }
+    s_res = heap_caps_calloc(1, sizeof(*s_res), MALLOC_CAP_SPIRAM);
+    if (!s_res) {
+        ESP_LOGE(TAG, "no PSRAM for results");
+        esp_timer_delete(s_timer);
+        s_timer = NULL;
+        return;
+    }
     if (xTaskCreatePinnedToCoreWithCaps(spike_task, "obk_spike", 8192, NULL, 2, &s_task, 0,
                                         MALLOC_CAP_SPIRAM) != pdPASS) {
         s_task = NULL;
+        heap_caps_free(s_res);
+        s_res = NULL;
+        esp_timer_delete(s_timer);
+        s_timer = NULL;
         ESP_LOGE(TAG, "task failed to start");
         return;
     }
