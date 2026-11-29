@@ -33,6 +33,22 @@ menu "OpenBot Puck spike (Milestone 1)"
             Idle time between one soak cycle ending and the next starting. Zero
             runs the cycles back to back.
 
+    config OPENBOT_SOAK_SILENT
+        bool "Silent soak: speaker at volume 0"
+        depends on OPENBOT_SPIKE_SOAK
+        default n
+        help
+            Bench only. Forces every volume (the factory default, the saved
+            level and any set or adjust request) to 0 so an unattended soak is
+            inaudible, while the playback path, counters and orb state run
+            unchanged. All arms of an experiment must use the same setting,
+            because speaker level changes how much echo reaches the microphone
+            and therefore how much audio goes up the network during replies.
+            A voice request still saves its level to NVS as usual; a saved
+            level from a silent build will be 0's clamp target only while the
+            switch is on, and turning the switch off restores normal clamping
+            of the saved level.
+
     config OPENBOT_SPIKE_DUAL
         bool "Experiment 1: OpenBot TLS connection during a live Deepgram session"
         depends on OPENBOT_SPIKE_SOAK

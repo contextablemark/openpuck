@@ -1703,6 +1703,9 @@ static void capture_task(void *arg)
 
 static int volume_clamp(int level)
 {
+#if CONFIG_OPENBOT_SOAK_SILENT   /* openbot-puck hook */
+    (void)level; return 0;       /* openbot-puck hook */
+#endif                           /* openbot-puck hook */
     if (level < VOLUME_MIN) return VOLUME_MIN;
     if (level > VOLUME_MAX) return VOLUME_MAX;
     return level;
