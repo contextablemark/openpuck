@@ -105,6 +105,7 @@ idf_component_register(
         lwip
         mbedtls
         json
+        esp_http_client  # openbot-puck hook
         esp_codec_dev
         ${board_bsp}
         lvgl__lvgl
