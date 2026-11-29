@@ -74,3 +74,19 @@ def test_cancelled_call_counts_as_no_fire():
     ])
     assert out["fired"] is False
     assert out["cancelled"] is True
+
+
+def test_errored_case_is_not_counted_correct(tmp_path):
+    assert rt.errored_end([{"type": "Error", "description": "boom", "_t": 0}]) is not None
+    assert rt.errored_end([{"type": "AgentAudioDone", "_t": 1.0}]) is None
+    row = {"model": "m", "run": 1, "id": "d1", "class": "device", "label": "local",
+           "fired": False, "functions": [], "request": None, "ms_to_call": None,
+           "ms_to_text": None, "cancelled": False, "refused": False, "correct": True,
+           "errored": True}
+    assert rt.pct([row]) is None
+    ev = rt.evaluate([row], ["m"])["m"]
+    assert ev["errored"] == 1
+    assert ev["meets"] is False
+    out = tmp_path / "summary.md"
+    rt.write_summary(str(out), [row], ["m"], 1)
+    assert "| m | 1 | " in out.read_text()

@@ -42,7 +42,8 @@ ASK_BOT = {
 STRIPPED = {"set_name", "reset_name"}
 
 COLUMNS = ["model", "run", "id", "class", "label", "fired", "functions", "request",
-           "ms_to_call", "ms_to_text", "cancelled", "refused", "correct"]
+           "ms_to_call", "ms_to_text", "cancelled", "refused", "correct", "errored"]
+BAD_END = ("Error", "_closed", "Timeout")
 
 
 def provider_type(model):
@@ -101,6 +102,21 @@ def score_case(events):
     }
 
 
+def errored_end(events):
+    """The terminal event if the case ended in Error, a close or the timeout, else None."""
+    if events and events[-1].get("type") in BAD_END:
+        return events[-1]
+    return None
+
+
+def describe_end(e):
+    try:
+        import agent_probe as ap
+        return ap.describe(None if e.get("type") == "Timeout" else e)
+    except ImportError:
+        return e.get("type", "?")
+
+
 def load_utterances(path, limit=None):
     with open(path, newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
@@ -124,6 +140,7 @@ async def run_case(settings, text):
             m = await s.wait({"ConversationText", "FunctionCallRequest", "FunctionCallCancelled",
                               "AgentAudioDone", "InjectionRefused"}, left) if left > 0 else None
             if m is None:
+                events.append({"type": "Timeout", "_t": time.monotonic() - t0})
                 break
             m = dict(m, _t=time.monotonic() - t0)
             events.append(m)
@@ -139,20 +156,49 @@ async def run_case(settings, text):
     return events
 
 
-async def run_all(base, models, runs, cases):
+def row_cells(r):
+    return ["" if r[k] is None else
+            ",".join(r[k]) if k == "functions" else
+            str(r[k]).replace("\t", " ").replace("\n", " ")
+            for k in COLUMNS]
+
+
+async def run_all(base, models, runs, cases, results_path=None):
     rows = []
-    for model in models:
-        cfg = prepare_settings(base, model)
-        for run in range(1, runs + 1):
-            for c in cases:
-                events = await run_case(cfg, c["text"])
-                r = score_case(events)
-                row = {"model": model, "run": run, "id": c["id"], "class": c["class"],
-                       "label": c["label"], **r,
-                       "correct": (c["label"] == "bot") == r["fired"]}
-                rows.append(row)
-                print(f"{model} run{run} {c['id']} fired={r['fired']} correct={row['correct']}",
-                      flush=True)
+    f = None
+    w = None
+    if results_path:
+        f = open(results_path, "w", newline="")
+        w = csv.writer(f, delimiter="\t", lineterminator="\n")
+        w.writerow(COLUMNS)
+        f.flush()
+    try:
+        for model in models:
+            cfg = prepare_settings(base, model)
+            for run in range(1, runs + 1):
+                for c in cases:
+                    try:
+                        events = await run_case(cfg, c["text"])
+                    except Exception as e:
+                        events = [{"type": "Error", "description": repr(e), "_t": 0}]
+                    r = score_case(events)
+                    end = errored_end(events)
+                    row = {"model": model, "run": run, "id": c["id"], "class": c["class"],
+                           "label": c["label"], **r,
+                           "correct": (c["label"] == "bot") == r["fired"],
+                           "errored": end is not None}
+                    rows.append(row)
+                    if end is not None:
+                        print(f"ERRORED {model} run{run} {c['id']}: {describe_end(end)}",
+                              file=sys.stderr, flush=True)
+                    if w:
+                        w.writerow(row_cells(row))
+                        f.flush()
+                    print(f"{model} run{run} {c['id']} fired={r['fired']} "
+                          f"correct={row['correct']} errored={row['errored']}", flush=True)
+    finally:
+        if f:
+            f.close()
     return rows
 
 
@@ -161,14 +207,17 @@ def write_results(path, rows):
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(COLUMNS)
         for r in rows:
-            w.writerow(["" if r[k] is None else
-                        ",".join(r[k]) if k == "functions" else
-                        str(r[k]).replace("\t", " ").replace("\n", " ")
-                        for k in COLUMNS])
+            w.writerow(row_cells(r))
 
 
 def pct(rows):
+    """Percent correct over cases that completed; errored cases are excluded."""
+    rows = [r for r in rows if not r.get("errored")]
     return 100.0 * sum(r["correct"] for r in rows) / len(rows) if rows else None
+
+
+def n_errored(rows):
+    return sum(1 for r in rows if r.get("errored"))
 
 
 def p90(values):
@@ -196,6 +245,7 @@ def evaluate(rows, models):
             "bars": bars,
             "meets": all(b[3] for b in bars),
             "score": pct(scored),
+            "errored": n_errored(mine),
             "p90": p90([r["ms_to_text"] for r in mine if r["ms_to_text"] is not None]),
         }
     return result
@@ -217,7 +267,16 @@ def write_summary(path, rows, models, runs):
         cells = [fmt(pct([r for r in rows if r["model"] == m and r["class"] == c]))
                  for c in classes]
         out.append(f"| {m} | " + " | ".join(cells) + " |")
-    out += ["", "Ambiguous is reported only; it has no bar.", "",
+    out += ["", "Ambiguous is reported only; it has no bar. Errored cases (Error, close or "
+            "timeout) are excluded from every percentage and bar and counted below.", "",
+            "## Errored cases", "",
+            "| model | errored | " + " | ".join(classes) + " |",
+            "|---|---|" + "---|" * len(classes)]
+    for m in models:
+        cells = [str(n_errored([r for r in rows if r["model"] == m and r["class"] == c]))
+                 for c in classes]
+        out.append(f"| {m} | {ev[m]['errored']} | " + " | ".join(cells) + " |")
+    out += ["",
             "## Bars", "",
             "explicit 100% bot, device 100% local, work >= 90% bot, "
             "general+brainstorm >= 90% local.", "",
@@ -260,8 +319,8 @@ def main():
     models = [m for m in args.models.split(",") if m]
     cases = load_utterances(args.utterances, args.limit)
     os.makedirs(args.out, exist_ok=True)
-    rows = asyncio.run(run_all(base, models, args.runs, cases))
-    write_results(os.path.join(args.out, "results.tsv"), rows)
+    rows = asyncio.run(run_all(base, models, args.runs, cases,
+                               os.path.join(args.out, "results.tsv")))
     write_summary(os.path.join(args.out, "summary.md"), rows, models, args.runs)
     print(f"wrote {args.out}/results.tsv and summary.md")
 
