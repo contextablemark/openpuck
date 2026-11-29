@@ -88,8 +88,8 @@ static void soak_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS((uint32_t)CONFIG_OPENBOT_SOAK_GAP_S * 1000u));
     }
 
-    ESP_LOGI(TAG, "EVT soak done cycles=%u", (unsigned)cycle);
     ESP_LOGI(TAG, "EVT soak stack hwm=%u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    ESP_LOGI(TAG, "EVT soak done cycles=%u", (unsigned)cycle);
     s_task = NULL;
     vTaskDelete(NULL);
 }
