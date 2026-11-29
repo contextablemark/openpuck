@@ -26,10 +26,10 @@ def test_alloc_failed_attributed_to_open_window():
     lines = [
         "I (100) spike_soak: EVT soak cycle=1 start",
         "I (900) dg_agent: SettingsApplied -- session #1 is live",
-        "I (1000) spike_soak: EVT obk window open cycle=1 what=send",
-        "E (1100) heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c",
-        "I (1800) spike_soak: EVT obk window close cycle=1 what=send ms=812 http=202 dmamin=1408 intmin=7680",
-        "E (2000) heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c",
+        "I (1000) obk_spike: EVT obk window open cycle=1 what=send",
+        "E heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c from heap_caps_malloc | int free=9743 largest=7680 | dma free=2003 largest=1472",
+        "I (1800) obk_spike: EVT obk window close cycle=1 what=send ms=812 http=202 dmamin=1408 intmin=7680",
+        "E heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c from heap_caps_malloc | int free=9743 largest=7680 | dma free=2003 largest=1472",
         "I (9000) spike_soak: EVT soak cycle=1 stopped t=8900",
     ]
     s = sr.parse_lines(lines)
