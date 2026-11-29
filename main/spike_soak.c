@@ -89,6 +89,7 @@ static void soak_task(void *arg)
     }
 
     ESP_LOGI(TAG, "EVT soak done cycles=%u", (unsigned)cycle);
+    ESP_LOGI(TAG, "EVT soak stack hwm=%u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -96,7 +97,10 @@ static void soak_task(void *arg)
 void spike_soak_start(void)
 {
     if (s_task) return;
-    xTaskCreatePinnedToCore(soak_task, "spike_soak", 3072, NULL, 2, &s_task, 0);
+    if (xTaskCreatePinnedToCore(soak_task, "spike_soak", 4096, NULL, 2, &s_task, 0) != pdPASS) {
+        s_task = NULL;
+        ESP_LOGE(TAG, "EVT soak failed to start");
+    }
 }
 
 #endif /* CONFIG_OPENBOT_SPIKE_SOAK */
