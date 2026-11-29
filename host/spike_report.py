@@ -23,6 +23,7 @@ from collections import defaultdict
 MAX_DROPS = 0
 MAX_REBOOTS = 0
 MAX_PANICS = 0
+MAX_WDT_BACKTRACES = 0
 MAX_PLAYBACK_DROP = 0
 MAX_ALLOC_FAILED_PER_SESSION_DELTA = 0
 FPS_MIN_SAMPLES = 5
@@ -34,7 +35,13 @@ DROP_MARKERS = (
     "failed to send Settings",
     "agent session error",
     "agent session check api key",
+    "start failed:",  # session_ctl "start failed: ..." and dg_agent "client start failed: ..."
+    "failed to start",
 )
+# A restart_request is a drop unless session_ctl just refused the request (a rig problem).
+RESTART_REQUEST = "restart_request"
+CTL_IGNORED = ("request ignored (cooldown)", "request ignored (busy)")
+CTL_TAG = "session_ctl:"
 KV = re.compile(r"(\w+)=([^\s]+)")
 SOAK = re.compile(r"EVT soak cycle=(\d+) (start|ready|notready|stopped)\b")
 SOAK_DONE = "EVT soak done"
@@ -46,7 +53,10 @@ SETTINGS = "SettingsApplied -- session #"
 RST = "rst:0x"
 BOOT_IDF = "boot: ESP-IDF"
 CPU_START = "cpu_start: "
-PANIC_MARKERS = ("Guru Meditation", "abort()", "Backtrace:", "***ERROR*** A stack overflow")
+PANIC_MARKERS = ("Guru Meditation", "abort() was called", "***ERROR*** A stack overflow")
+BACKTRACE = "Backtrace:"
+# The last key the firmware prints on the TLM line; a line without it was cut off.
+TLM_LAST_KEY = "wd="
 
 # --- parsing -----------------------------------------------------------------
 
@@ -99,7 +109,9 @@ def parse_lines(lines):
     # are the initial boot and ignored.
     reboots = 0
     gap = {"rst": 0, "idf": 0, "cpu": 0}
-    panics = port_gaps = port_silent = 0
+    panics = wdt_backtraces = port_gaps = port_silent = 0
+    headline_seen = False  # a panic headline since the previous TLM line
+    last_ctl = ""  # last session_ctl line
 
     def flush_gap(up_dec):
         nonlocal reboots
@@ -113,6 +125,11 @@ def parse_lines(lines):
             port_silent += 1
         if any(k in line for k in PANIC_MARKERS):
             panics += 1
+            headline_seen = True
+        elif BACKTRACE in line and not headline_seen:
+            wdt_backtraces += 1
+        if CTL_TAG in line:
+            last_ctl = line
         if tlm:
             if RST in line:
                 gap["rst"] += 1
@@ -127,6 +144,7 @@ def parse_lines(lines):
             if kind == "start":
                 cur = {"started": True, "markers": 0, "settings": 0, "start_alloc": 0, "mid_alloc": 0}
                 cycles.append(cur)
+                last_ctl = ""
             elif kind == "notready":
                 # session never reached ready: a total session failure
                 if cur is not None:
@@ -142,6 +160,9 @@ def parse_lines(lines):
         if " TLM " in line:
             # " TLM " split + \w+ keys: `up` is never confused with `vadsup`.
             rec = dict(KV.findall(line.split(" TLM ", 1)[1]))
+            headline_seen = False
+            if TLM_LAST_KEY not in line:
+                continue  # cut off by a port gap: its `up=` may be a truncated number
             if tlm:
                 pu, nu = _num(tlm[-1].get("up")), _num(rec.get("up"))
                 flush_gap(1 if pu is not None and nu is not None and nu < pu else 0)
@@ -177,6 +198,9 @@ def parse_lines(lines):
             target["settings"] += 1
             if target["settings"] == 2:
                 target["markers"] += 1
+        elif RESTART_REQUEST in line:
+            if not any(k in last_ctl for k in CTL_IGNORED):
+                target["markers"] += 1
         elif any(k in line for k in DROP_MARKERS):
             target["markers"] += 1
 
@@ -211,6 +235,7 @@ def parse_lines(lines):
         "rxovf": _per_boot_span(tlm, "rxovf"),
         "reboots": reboots,
         "panics": panics,
+        "wdt_backtraces": wdt_backtraces,
         "port_gaps": port_gaps,
         "port_silent": port_silent,
         "lowdma": min(lowdma) if lowdma else None,
@@ -297,6 +322,8 @@ def verdict(summary, baseline=None, face_compare=False):
                         summary["reboots"] <= MAX_REBOOTS))
     rows.insert(3, _row("panics", summary.get("panics", 0), b.get("panics"), True,
                         summary.get("panics", 0) <= MAX_PANICS))
+    rows.insert(4, _row("wdt_backtraces", summary.get("wdt_backtraces", 0), b.get("wdt_backtraces"),
+                        True, summary.get("wdt_backtraces", 0) <= MAX_WDT_BACKTRACES))
     for i, w in enumerate(summary["windows"], 1):
         rows.append(_row("window %d %s ms" % (i, w["what"]), w["ms"], None, False, None))
     if face_compare and baseline:

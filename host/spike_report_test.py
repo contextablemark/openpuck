@@ -88,8 +88,8 @@ def _row(rows, name):
 def test_reboot_is_gating():
     lines = [
         "I (100) spike_soak: EVT soak cycle=1 start",
-        "I (1000) main: TLM up=10.0 sess=ready beh=LISTENING vadsup=500 fps=16.0",
-        "I (500) main: TLM up=0.5 sess=ready beh=LISTENING vadsup=3 fps=16.0",
+        "I (1000) main: TLM up=10.0 sess=ready beh=LISTENING vadsup=500 fps=16.0 wd=0",
+        "I (500) main: TLM up=0.5 sess=ready beh=LISTENING vadsup=3 fps=16.0 wd=0",
         "I (9000) spike_soak: EVT soak cycle=1 stopped t=8900",
     ]
     s = sr.parse_lines(lines)
@@ -102,20 +102,20 @@ def test_reboot_is_gating():
 
 
 def test_boot_markers_count_once_with_up_decrease():
-    tlm1 = "I (1000) main: TLM up=10.0 vadsup=5"
-    tlm2 = "I (500) main: TLM up=0.5 vadsup=3"
+    tlm1 = "I (1000) main: TLM up=10.0 vadsup=5 wd=0"
+    tlm2 = "I (500) main: TLM up=0.5 vadsup=3 wd=0"
     boot = ["rst:0x3 (SW_RESET)", "I (30) boot: ESP-IDF v5", "I (40) cpu_start: App"]
     assert sr.parse_lines([tlm1] + boot + [tlm2])["reboots"] == 1
     # no TLM line straddles the reboot (up keeps rising)
-    assert sr.parse_lines([tlm1] + boot + ["I (900) main: TLM up=20.0"])["reboots"] == 1
+    assert sr.parse_lines([tlm1] + boot + ["I (900) main: TLM up=20.0 wd=0"])["reboots"] == 1
     # initial boot before the first TLM is not a reboot
     assert sr.parse_lines(boot + [tlm1])["reboots"] == 0
 
 
 def test_vadsup_not_uptime():
-    s = sr.parse_lines(["I (1) main: TLM up=5.0 vadsup=999 fps=1"])
+    s = sr.parse_lines(["I (1) main: TLM up=5.0 vadsup=999 fps=1 wd=0"])
     assert s["reboots"] == 0
-    assert float(sr.parse_lines.__globals__["KV"].findall("TLM up=5.0 vadsup=999")[0][1]) == 5.0
+    assert float(sr.parse_lines.__globals__["KV"].findall("TLM up=5.0 vadsup=999 wd=0")[0][1]) == 5.0
 
 
 def test_panic_is_gating():
@@ -130,3 +130,48 @@ def test_panic_is_gating():
 def test_port_gaps_and_silent_counted():
     s = sr.parse_lines(["### port gap 3.2 s", "### port silent 20 s, reopened", "### port gap 1 s"])
     assert (s["port_gaps"], s["port_silent"]) == (2, 1)
+
+
+def test_panic_counted_once_and_wdt_backtrace_labelled():
+    guru = "Guru Meditation Error: Core  1 panic'ed (LoadProhibited)"
+    bt = "Backtrace: 0x4008a2b1:0x3ffb1f50"
+    s = sr.parse_lines(["I (1) main: TLM up=1.0 wd=0", guru, bt])
+    assert (s["panics"], s["wdt_backtraces"]) == (1, 0)
+    s = sr.parse_lines(["I (1) main: TLM up=1.0 wd=0", bt])
+    assert (s["panics"], s["wdt_backtraces"]) == (0, 1)
+    rows = sr.verdict(s)
+    assert _row(rows, "wdt_backtraces")["gating"] is True
+    assert sr.exit_code(rows) == 1
+    # a headline before an earlier TLM line does not excuse a later lone backtrace
+    s = sr.parse_lines([guru, bt, "I (2) main: TLM up=2.0 wd=0", bt])
+    assert (s["panics"], s["wdt_backtraces"]) == (1, 1)
+
+
+def test_cut_off_tlm_line_is_not_a_reboot():
+    lines = [
+        "I (1000) main: TLM up=1234.5 sess=ready wd=0",
+        "I (2000) main: TLM up=12",
+        "### port gap 1.0 s",
+        "I (3000) main: TLM up=1236.5 sess=ready wd=0",
+    ]
+    assert sr.parse_lines(lines)["reboots"] == 0
+
+
+def _soak(*mid):
+    return (["I (1) spike_soak: EVT soak cycle=1 start"] + list(mid)
+            + ["I (9) spike_soak: EVT soak cycle=1 stopped t=8"])
+
+
+def test_failed_start_counts_as_drop():
+    assert sr.parse_lines(_soak("E (5) session_ctl: start failed: ESP_FAIL"))["drops"] == 1
+    assert sr.parse_lines(_soak("E (5) dg_agent: client start failed: ESP_FAIL"))["drops"] == 1
+    assert sr.parse_lines(_soak("E (5) x: failed to start thing"))["drops"] == 1
+
+
+def test_restart_request_drop_unless_request_ignored():
+    rr = "I (6) spike_soak: EVT soak cycle=1 restart_request n=1"
+    for why in ("cooldown", "busy"):
+        ign = "I (5) session_ctl: request ignored (%s)" % why
+        assert sr.parse_lines(_soak(ign, rr))["drops"] == 0
+    assert sr.parse_lines(_soak("I (5) session_ctl: connecting", rr))["drops"] == 1
+    assert sr.parse_lines(_soak(rr))["drops"] == 1
