@@ -5,7 +5,8 @@ Appends every decoded line from the board's USB-Serial-JTAG port to a raw log
 and echoes it to stdout. It never resets the board: it holds DTR and RTS high
 together (the OS default on open), never the reset combination (RTS high with
 DTR low), and never calls esptool. If the port vanishes it retries every second
-and notes the gap in the log; a partial line is kept as its own line.
+and notes the gap in the log; a partial line is kept as its own line. SILENCE_S of
+no bytes is treated the same way (close, reopen, note "port silent").
 
     spike_capture.py PORT MINUTES RAW
 """
@@ -13,6 +14,10 @@ import sys
 import time
 
 DONE_MARKER = "EVT soak done"
+# The firmware prints a TLM line every second. After a chip reset the port
+# re-enumerates and a reader that kept it open gets no bytes and no error, so
+# this much silence is treated as a lost port.
+SILENCE_S = 5.0
 
 
 def _open(serial, port: str):
@@ -29,7 +34,7 @@ def _open(serial, port: str):
     return s
 
 
-def capture(port: str, minutes: float, raw_path: str) -> int:
+def capture(port: str, minutes: float, raw_path: str, silence_s: float = SILENCE_S) -> int:
     """Record `port` into `raw_path` for `minutes`. Return 0, or 2 if the port
     never opened or nothing was captured."""
     try:
@@ -42,6 +47,8 @@ def capture(port: str, minutes: float, raw_path: str) -> int:
     ser = None
     opened_once = False
     gap_start = None
+    gap_kind = "gap"  # "gap" or "silent": which note to write on reopen
+    last_byte = time.monotonic()
     captured = 0
     done = False
     buf = b""
@@ -71,12 +78,16 @@ def capture(port: str, minutes: float, raw_path: str) -> int:
                     time.sleep(1.0)
                     continue
                 if gap_start is not None:
-                    raw.write(f"### port gap {time.monotonic() - gap_start:.1f} s\n")
+                    if gap_kind == "silent":
+                        raw.write(f"### port silent {time.monotonic() - gap_start:.1f} s, reopened\n")
+                    else:
+                        raw.write(f"### port gap {time.monotonic() - gap_start:.1f} s\n")
                     raw.flush()
                     gap_start = None
                 opened_once = True
+                last_byte = time.monotonic()
             try:
-                buf += ser.read(4096)
+                chunk = ser.read(4096)
             except (serial.SerialException, OSError):
                 try:
                     ser.close()
@@ -85,6 +96,21 @@ def capture(port: str, minutes: float, raw_path: str) -> int:
                 ser = None
                 flush_partial()
                 gap_start = time.monotonic()
+                gap_kind = "gap"
+                time.sleep(1.0)
+                continue
+            if chunk:
+                buf += chunk
+                last_byte = time.monotonic()
+            elif time.monotonic() - last_byte >= silence_s:
+                try:
+                    ser.close()
+                except (serial.SerialException, OSError):
+                    pass
+                ser = None
+                flush_partial()
+                gap_start = last_byte
+                gap_kind = "silent"
                 time.sleep(1.0)
                 continue
             while b"\n" in buf:
@@ -97,7 +123,8 @@ def capture(port: str, minutes: float, raw_path: str) -> int:
 
         flush_partial()
         if gap_start is not None:
-            raw.write(f"### port gap {time.monotonic() - gap_start:.1f} s (port did not return)\n")
+            raw.write(f"### port {'silent' if gap_kind == 'silent' else 'gap'} "
+                      f"{time.monotonic() - gap_start:.1f} s (port did not return)\n")
             raw.flush()
 
     if ser is not None:
