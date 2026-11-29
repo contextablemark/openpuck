@@ -1,13 +1,19 @@
 menu "OpenBot Puck spike (Milestone 1)"
 
     config OPENBOT_SPIKE_SOAK
-        bool "Run the OpenBot connection soak test at boot"
+        bool "Run the Deepgram session soak loop at boot"
         default n
         help
-            Replaces the normal session with a soak that opens OpenBot
-            connections back to back for OPENBOT_SOAK_MINUTES and logs what the
-            server did on each one. A bench tool for the Milestone 1 spike, not
-            something that ships. Leave it off in anything that ships.
+            Replaces the normal session with a self-driving Deepgram session
+            loop. Each cycle starts a session, waits for it to be ready, nudges
+            the agent ("Tell me a five-sentence story about a lighthouse
+            keeper.") so TTS streams, lets the stock 15 s idle timeout stop
+            the session, sleeps the gap, and repeats for OPENBOT_SOAK_MINUTES.
+            It logs "EVT soak cycle=<n> start|ready|stopped" and "EVT soak
+            done". It opens no OpenBot connections itself: it is the control
+            arm (A0) that both dual-connection experiments compare against.
+            A bench tool for the Milestone 1 spike, not something that ships.
+            Leave it off in anything that ships.
 
     config OPENBOT_SOAK_MINUTES
         int "Soak duration (minutes)"
@@ -28,35 +34,39 @@ menu "OpenBot Puck spike (Milestone 1)"
             runs the cycles back to back.
 
     config OPENBOT_SPIKE_DUAL
-        bool "Soak with two connections open at once"
+        bool "Experiment 1: OpenBot TLS connection during a live Deepgram session"
         depends on OPENBOT_SPIKE_SOAK
         default n
         help
-            Each soak cycle opens a second connection while the first is still
-            live, to find out what OpenBot does when a device holds two. The
-            arm below picks when the second one opens.
+            Experiment 1. Each soak cycle opens a second TLS connection to
+            OpenBot (/api/v2 REST: send a message, poll the run, list the
+            messages) while the Deepgram socket is live, to see whether the
+            device's DMA-capable internal RAM and the session survive the
+            overlap. Needs the soak. The arm below picks when the OpenBot
+            send starts.
 
     choice OPENBOT_DUAL_ARM
-        prompt "When the second connection opens"
+        prompt "When the OpenBot request starts"
         depends on OPENBOT_SPIKE_DUAL
         default OPENBOT_DUAL_ARM_MIDTURN
         help
-            Which overlap the dual-connection soak provokes.
+            Which overlap Experiment 1 provokes.
 
         config OPENBOT_DUAL_ARM_MIDTURN
-            bool "Mid-turn -- while the first connection is in the middle of a reply"
+            bool "Mid-turn -- 3 s after the session is ready, while TTS streams down and the mic streams up"
         config OPENBOT_DUAL_ARM_COLLIDE
-            bool "Collide -- both connections start a turn at the same moment"
+            bool "Collide -- in the soak's before_start hook, just before session start (+~400 ms), into Deepgram's handshake"
     endchoice
 
     config OPENBOT_ONE_AT_A_TIME
-        bool "Serialise: close the first connection before opening the second"
+        bool "Serialise: never overlap Deepgram and OpenBot"
         depends on OPENBOT_SPIKE_DUAL
         default n
         help
-            Control arm for the dual soak. The second connection waits until
-            the first has closed, so any difference from the overlapping runs
-            is down to the overlap and not to the second connection itself.
+            Fallback arm for the dual soak. Before any OpenBot request opens,
+            it waits while session_ctl_is_running() || session_ctl_is_busy(),
+            so Deepgram and OpenBot never overlap and any difference from the
+            overlapping runs is down to the overlap itself.
 
     config OPENBOT_BASE_URL
         string "OpenBot API base URL"
@@ -95,19 +105,22 @@ menu "OpenBot Puck spike (Milestone 1)"
             and the spike creates one per boot.
 
     config OPENBOT_LIST_LIMIT
-        int "How many conversations or messages to list"
+        int "Limit for listConversationMessages"
         default 3
         range 1 10
         help
-            Page size for the list calls the spike makes while probing the API.
-            Kept small so the responses fit the device's buffers.
+            The limit query parameter of listConversationMessages, and
+            nothing else. Defaults to 3; 2 is the tuning value. Kept small so
+            the response fits the device's buffers.
 
     config OPENBOT_ORB
         bool "OpenBot orb face"
         default n
         help
-            Builds the soft gradient orb drawn in the Bot's own colours. Select
-            it as the default face with the face choice below.
+            Builds the soft gradient orb drawn in the Bot's own colours. The
+            OpenBot face is added to the upstream "Default display face"
+            choice (UI_DEFAULT_FACE_CHOICE) as "OpenBot"; select it there to
+            make it the default face.
 
     config OPENBOT_ORB_SEED
         string "Orb colour seed"
@@ -162,8 +175,10 @@ menu "OpenBot Puck spike (Milestone 1)"
         bool "Use the OpenBot Bot's persona"
         default n
         help
-            Takes the agent's persona from the OpenBot Bot instead of the
-            built-in prompt blocks.
+            In Milestone 1 this swaps the identity.md prompt block for
+            prompt/openbot-identity.md (the persona plus the routing rule,
+            with fixture title and role lines). Milestone 2 will read the
+            Bot's name, title and role from getBot instead.
 
 endmenu
 
