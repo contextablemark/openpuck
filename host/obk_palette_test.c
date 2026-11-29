@@ -10,6 +10,7 @@
 #include "obk_palette.h"
 
 #define MAX_ROWS 256
+#define EXPECTED_ROWS 51
 
 typedef struct {
     char cls[16];
@@ -20,6 +21,7 @@ typedef struct {
 static row_t rows[MAX_ROWS];
 static int nrows;
 static int failures;
+static int skipped;
 
 static void check(const char *what, int ok)
 {
@@ -62,6 +64,10 @@ static int load(const char *path)
         char *t1 = strchr(line, '\t');
         char *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
         if (!t2) {
+            if (line[0] != '\0') { /* blank lines are not rows */
+                fprintf(stderr, "%s: skipping malformed line: %s\n", path, line);
+                skipped++;
+            }
             continue;
         }
         *t1 = *t2 = '\0';
@@ -94,10 +100,14 @@ int main(int argc, char **argv)
     for (int i = 0; i < nrows; i++) {
         matched += row_matches(&rows[i]);
     }
-    if (matched == nrows) {
-        printf("all %d seeds match\n", nrows);
+    if (skipped) {
+        fprintf(stderr, "%d malformed reference line(s) skipped\n", skipped);
+        failures++;
+    }
+    if (nrows == EXPECTED_ROWS && matched == nrows) {
+        printf("all %d seeds match\n", EXPECTED_ROWS);
     } else {
-        printf("%d of %d seeds match\n", matched, nrows);
+        printf("%d of %d seeds match\n", matched, EXPECTED_ROWS);
         failures++;
     }
     return failures ? 1 : 0;
