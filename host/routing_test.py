@@ -103,9 +103,20 @@ def score_case(events):
 
 
 def errored_end(events):
-    """The terminal event if the case ended in Error, a close or the timeout, else None."""
-    if events and events[-1].get("type") in BAD_END:
-        return events[-1]
+    """The terminal event if the case ended in Error, a close, or a timeout before any
+    routing decision was visible (a FunctionCallRequest or an assistant ConversationText);
+    else None. A timeout after the decision is scored normally."""
+    if not events:
+        return None
+    last = events[-1]
+    t = last.get("type")
+    if t in ("Error", "_closed"):
+        return last
+    if t == "Timeout":
+        decided = any(e.get("type") == "FunctionCallRequest"
+                      or (e.get("type") == "ConversationText" and e.get("role") == "assistant")
+                      for e in events)
+        return None if decided else last
     return None
 
 
@@ -126,9 +137,21 @@ def load_utterances(path, limit=None):
 async def run_case(settings, text):
     import agent_probe as ap  # lazy: needs websockets and a key
 
-    s, ws, tasks, applied = await ap.open_session(settings)
     events = []
+    ws = None
+    tasks = []
     try:
+        # Same steps as ap.open_session, inlined so a failure part-way still closes
+        # whatever was created.
+        ws = await ap.websockets.connect(
+            ap.AGENT_URL, additional_headers={"Authorization": f"Token {ap.key()}"},
+            max_size=None)
+        s = ap.Session(ws)
+        tasks.append(asyncio.create_task(s.recv_loop()))
+        await s.wait({"Welcome"}, 10)
+        await s.send(settings)
+        applied = await s.wait({"SettingsApplied"}, 10)
+        tasks.append(asyncio.create_task(s.pump()))
         if not applied or applied.get("type") != "SettingsApplied":
             events.append({"type": "Error", "description": ap.describe(applied), "_t": 0})
             return events
@@ -152,7 +175,10 @@ async def run_case(settings, text):
             elif m["type"] in ("AgentAudioDone", "InjectionRefused", "Error", "_closed"):
                 break
     finally:
-        await ap.close_session(ws, tasks)
+        for t in tasks:
+            t.cancel()
+        if ws is not None:
+            await ws.close()
     return events
 
 

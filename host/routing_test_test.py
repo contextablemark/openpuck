@@ -90,3 +90,14 @@ def test_errored_case_is_not_counted_correct(tmp_path):
     out = tmp_path / "summary.md"
     rt.write_summary(str(out), [row], ["m"], 1)
     assert "| m | 1 | " in out.read_text()
+
+
+def test_late_timeout_is_scored():
+    a = [text("assistant", "Sure, here is a long answer", 1.0), {"type": "Timeout", "_t": 20.0}]
+    assert rt.errored_end(a) is None
+    assert rt.score_case(a)["fired"] is False
+    b = [ask_bot_call(0.9), {"type": "Timeout", "_t": 20.0}]
+    assert rt.errored_end(b) is None
+    assert rt.score_case(b)["fired"] is True
+    c = [text("user", "hello", 0.05), {"type": "Timeout", "_t": 20.0}]
+    assert rt.errored_end(c) is not None
