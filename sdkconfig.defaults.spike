@@ -1,0 +1,12 @@
+# Bench-only settings for the OpenBot spike.
+#
+# Used as SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.spike".
+# Never contains secrets, and does NOT switch any OPENBOT_* feature on.
+
+# --- instruments ------------------------------------------------------------
+# lowdma / ALLOC FAILED probes, read back in the soak report.
+CONFIG_HEAP_PROBE=y
+
+# --- task stacks ------------------------------------------------------------
+# The obk_spike task's 8 kB stack lives in PSRAM.
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
