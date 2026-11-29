@@ -26,6 +26,9 @@
 /* Hold-time of the breathing and sheen cycles, seconds. */
 #define BREATHE_PERIOD_S 5.5f
 
+/* A finger on the button lifts the field's reactivity to at least this. */
+#define PRESS_REACTIVITY 0.6f
+
 /* Statics are budgeted at 256 B; the field's buffers live in PSRAM. */
 static obk_field_t s_field;
 static lv_obj_t *s_canvas;
@@ -38,8 +41,12 @@ static int64_t s_blend_start_us;
 /* Clock origin, reset on activation; see face_orb.c for why it is not absolute. */
 static int64_t s_t0_us;
 static int64_t s_hold_us;
-static float s_last_t;
+static int64_t s_last_clock_us;
 static float s_angle_deg;
+static float s_breathe_s; /* wrapped to BREATHE_PERIOD_S */
+static float s_drift_u;   /* wrapped to [0, 2) */
+static bool s_last_press;
+static const obk_palette_t *s_palette;
 static unsigned s_frames_since_field;
 
 #if CONFIG_OPENBOT_ORB_PHASE_TIMING
@@ -48,16 +55,20 @@ static uint32_t s_acc_field_us, s_acc_compose_us, s_acc_px, s_acc_bands, s_acc_n
 
 static esp_err_t init(lv_obj_t *canvas)
 {
-    esp_err_t err = obk_field_init(&s_field, CONFIG_OPENBOT_ORB_LOWRES);
-    if (err != ESP_OK) {
-        return err;
+    esp_err_t err = ESP_OK;
+    if (s_field.rgb == NULL) { /* a retry after a raster failure must not re-allocate */
+        err = obk_field_init(&s_field, CONFIG_OPENBOT_ORB_LOWRES);
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     err = obk_raster_init(CONFIG_OPENBOT_ORB_DIAMETER, CONFIG_OPENBOT_ORB_LOWRES,
                           CONFIG_OPENBOT_ORB_DOT_PITCH_Q8);
     if (err != ESP_OK) {
         return err;
     }
-    obk_raster_set_palette(obk_palette_for_seed(CONFIG_OPENBOT_ORB_SEED));
+    s_palette = obk_palette_for_seed(CONFIG_OPENBOT_ORB_SEED);
+    obk_raster_set_palette(s_palette);
     s_canvas = canvas;
     return ESP_OK;
 }
@@ -67,7 +78,10 @@ static void activate(void)
     obk_raster_clear(s_canvas);
     s_t0_us = 0; /* stamped on the next frame, which is the first one drawn */
     s_hold_us = 0;
-    s_last_t = 0.0f;
+    s_last_clock_us = 0;
+    s_breathe_s = 0.0f;
+    s_drift_u = 0.0f;
+    s_last_press = false;
     s_key = -1;
     s_blend_start_us = 0;
     s_frames_since_field = CONFIG_OPENBOT_ORB_FIELD_EVERY_N; /* render at once */
@@ -90,12 +104,15 @@ static void render(const ui_render_ctx_t *ctx)
         s_hold_us = 0;
     }
     const int64_t at_us = (s_hold_us != 0) ? s_hold_us : ctx->now_us;
-    const float t = (float)((double)(at_us - s_t0_us) / 1000000.0);
-    float dt = t - s_last_t;
-    s_last_t = t;
-    if (dt < 0.0f) {
-        dt = 0.0f;
+    /* dt from integer microseconds; phases are floats kept wrapped, so nothing
+     * loses precision however long the device has been up. */
+    const int64_t clock_us = at_us - s_t0_us;
+    int64_t d_us = clock_us - s_last_clock_us;
+    s_last_clock_us = clock_us;
+    if (d_us < 0) {
+        d_us = 0;
     }
+    const float dt = (float)d_us * 1e-6f;
 
     /* Target preset; a change blends from what is showing now. */
     const int key = ((int)ctx->behaviour << 2) | (ctx->stopped ? 2 : 0) | (ctx->frozen ? 1 : 0);
@@ -120,7 +137,8 @@ static void render(const ui_render_ctx_t *ctx)
     }
 
     /* Motion. Amplitude scales depth, never tempo: speed comes from the preset. */
-    const float amp = ctx->amp;
+    const bool press = ctx->press_active;
+    const float amp = press ? 1.0f : ctx->amp;
     const float speed = s_cur.speed;
     s_angle_deg += 360.0f * dt / (20.0f / speed);
     s_angle_deg = fmodf(s_angle_deg, 360.0f);
@@ -129,11 +147,24 @@ static void render(const ui_render_ctx_t *ctx)
     obk_ai_preset_t draw = s_cur;
     draw.scale = s_cur.scale + ctx->band_low * 0.05f;
     if (s_cur.breathe) {
-        draw.scale *= 1.0f + 0.035f * (0.5f - 0.5f * cosf(TWO_PI_F * t / BREATHE_PERIOD_S));
+        s_breathe_s = fmodf(s_breathe_s + dt, BREATHE_PERIOD_S);
+        draw.scale *= 1.0f + 0.035f * (0.5f - 0.5f * cosf(TWO_PI_F * s_breathe_s / BREATHE_PERIOD_S));
+    }
+
+    /* A finger on the button: the field reacts at once, even when stopped/idle. */
+    obk_ai_preset_t field_p = s_cur;
+    if (press && field_p.reactivity < PRESS_REACTIVITY) {
+        field_p.reactivity = PRESS_REACTIVITY;
+    }
+    draw.reactivity = field_p.reactivity;
+    if (press != s_last_press) {
+        s_last_press = press;
+        s_frames_since_field = CONFIG_OPENBOT_ORB_FIELD_EVERY_N; /* refresh on the edge */
     }
 
     const float drift_s = 12.0f / (1.0f + speed) * 2.0f;
-    float u = fmodf(t / drift_s, 2.0f);
+    s_drift_u = fmodf(s_drift_u + dt / drift_s, 2.0f);
+    float u = s_drift_u;
     u = u > 1.0f ? 2.0f - u : u;
     const float phase = 0.5f - 0.5f * cosf(PI_F * u);
 
@@ -142,8 +173,7 @@ static void render(const ui_render_ctx_t *ctx)
 #endif
     if (++s_frames_since_field >= CONFIG_OPENBOT_ORB_FIELD_EVERY_N) {
         s_frames_since_field = 0;
-        obk_field_render(&s_field, obk_palette_for_seed(CONFIG_OPENBOT_ORB_SEED), draw_angle,
-                         &s_cur, amp);
+        obk_field_render(&s_field, s_palette, draw_angle, &field_p, amp);
     }
 #if CONFIG_OPENBOT_ORB_PHASE_TIMING
     const int64_t t_compose = esp_timer_get_time();
