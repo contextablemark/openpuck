@@ -65,6 +65,7 @@
 #include "wifi_prov.h"
 #include "wifi_sta.h"
 #include "spike_soak.h"   /* openbot-puck hook */
+#include "obk_spike.h"   /* openbot-puck hook */
 
 static const char *TAG = "main";
 
@@ -1095,6 +1096,7 @@ void app_main(void)
      */
     ESP_ERROR_CHECK(session_ctl_start(&s_callbacks));
     spike_soak_start();   /* openbot-puck hook */
+    obk_spike_start();   /* openbot-puck hook */
     net_probe_init();                    /* bench only; see net_probe.h */
     wifi_wedge_init();                   /* P4 only; see wifi_wedge.h */
     session_ctl_request_start();
