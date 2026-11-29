@@ -1292,4 +1292,5 @@ menu "Deepgram Agent Device"
             runs with nobody speaking to the device. Leave it at 0 in anything
             that ships.
 
+    rsource "Kconfig.openbot"   # openbot-puck hook
 endmenu

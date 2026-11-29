@@ -1,0 +1,178 @@
+menu "OpenBot Puck spike (Milestone 1)"
+
+    config OPENBOT_SPIKE_SOAK
+        bool "Run the OpenBot connection soak test at boot"
+        default n
+        help
+            Replaces the normal session with a soak that opens OpenBot
+            connections back to back for OPENBOT_SOAK_MINUTES and logs what the
+            server did on each one. A bench tool for the Milestone 1 spike, not
+            something that ships. Leave it off in anything that ships.
+
+    config OPENBOT_SOAK_MINUTES
+        int "Soak duration (minutes)"
+        depends on OPENBOT_SPIKE_SOAK
+        default 30
+        range 1 600
+        help
+            How long the soak keeps cycling before it stops and prints its
+            summary.
+
+    config OPENBOT_SOAK_GAP_S
+        int "Pause between soak cycles (seconds)"
+        depends on OPENBOT_SPIKE_SOAK
+        default 5
+        range 0 120
+        help
+            Idle time between one soak cycle ending and the next starting. Zero
+            runs the cycles back to back.
+
+    config OPENBOT_SPIKE_DUAL
+        bool "Soak with two connections open at once"
+        depends on OPENBOT_SPIKE_SOAK
+        default n
+        help
+            Each soak cycle opens a second connection while the first is still
+            live, to find out what OpenBot does when a device holds two. The
+            arm below picks when the second one opens.
+
+    choice OPENBOT_DUAL_ARM
+        prompt "When the second connection opens"
+        depends on OPENBOT_SPIKE_DUAL
+        default OPENBOT_DUAL_ARM_MIDTURN
+        help
+            Which overlap the dual-connection soak provokes.
+
+        config OPENBOT_DUAL_ARM_MIDTURN
+            bool "Mid-turn -- while the first connection is in the middle of a reply"
+        config OPENBOT_DUAL_ARM_COLLIDE
+            bool "Collide -- both connections start a turn at the same moment"
+    endchoice
+
+    config OPENBOT_ONE_AT_A_TIME
+        bool "Serialise: close the first connection before opening the second"
+        depends on OPENBOT_SPIKE_DUAL
+        default n
+        help
+            Control arm for the dual soak. The second connection waits until
+            the first has closed, so any difference from the overlapping runs
+            is down to the overlap and not to the second connection itself.
+
+    config OPENBOT_BASE_URL
+        string "OpenBot API base URL"
+        default "https://api.open.bot"
+        help
+            Root of the OpenBot API, without a trailing slash. Change it only
+            to point the spike at a staging server.
+
+    config OPENBOT_ORG
+        string "OpenBot organisation"
+        default ""
+        help
+            The organisation the Bot belongs to, as it appears in the OpenBot
+            API paths.
+
+    config OPENBOT_API_KEY
+        string "OpenBot API key (first-boot seed only)"
+        default ""
+        help
+            Seeds the key on the first boot of the spike. Storing it in NVS is
+            Milestone 2, so until then it lives in the build. Never commit a
+            real key: keep it in your untracked sdkconfig only.
+
+    config OPENBOT_BOT_ID
+        string "OpenBot Bot id"
+        default ""
+        help
+            Identifier of the Bot the device talks to.
+
+    config OPENBOT_CONVERSATION_ID
+        string "Existing OpenBot conversation id to reuse"
+        default ""
+        help
+            An existing conversation to reuse. createConversation always makes
+            a NEW conversation, so the spike seeds one by hand. Leave it empty
+            and the spike creates one per boot.
+
+    config OPENBOT_LIST_LIMIT
+        int "How many conversations or messages to list"
+        default 3
+        range 1 10
+        help
+            Page size for the list calls the spike makes while probing the API.
+            Kept small so the responses fit the device's buffers.
+
+    config OPENBOT_ORB
+        bool "OpenBot orb face"
+        default n
+        help
+            Builds the soft gradient orb drawn in the Bot's own colours. Select
+            it as the default face with the face choice below.
+
+    config OPENBOT_ORB_SEED
+        string "Orb colour seed"
+        depends on OPENBOT_ORB
+        default "general-assistant"
+        help
+            Text the orb's colours are derived from. The same seed always gives
+            the same orb, so use the Bot's slug to match its look elsewhere.
+
+    config OPENBOT_ORB_LOWRES
+        int "Orb low-resolution field size (pixels)"
+        depends on OPENBOT_ORB
+        default 58
+        help
+            Side of the square the gradient field is computed at before it is
+            scaled up to the orb's diameter. Smaller is cheaper and softer.
+
+    config OPENBOT_ORB_DIAMETER
+        int "Orb diameter (pixels)"
+        depends on OPENBOT_ORB
+        default 466
+        help
+            Diameter of the drawn orb on the panel.
+
+    config OPENBOT_ORB_DOT_PITCH_Q8
+        int "Orb dot pitch (8.8 fixed point pixels)"
+        depends on OPENBOT_ORB
+        default 1910
+        help
+            Spacing of the dots that make up the orb, in 8.8 fixed point:
+            1910 is 7.46 px, and 2048 is the 8 px tile.
+
+    config OPENBOT_ORB_FIELD_EVERY_N
+        int "Render the orb field every N frames"
+        depends on OPENBOT_ORB
+        default 1
+        range 1 4
+        help
+            Renders the mesh field once every N frames and reuses it between
+            them. Rung 4 of the performance ladder: raise it only when the
+            frame rate needs the headroom.
+
+    config OPENBOT_ORB_PHASE_TIMING
+        bool "Log how long each orb render phase takes"
+        depends on OPENBOT_ORB
+        default n
+        help
+            Logs a per-phase timing line every few seconds. A bench aid for
+            the performance ladder. Leave it off in anything that ships.
+
+    config OPENBOT_PERSONA
+        bool "Use the OpenBot Bot's persona"
+        default n
+        help
+            Takes the agent's persona from the OpenBot Bot instead of the
+            built-in prompt blocks.
+
+endmenu
+
+choice UI_DEFAULT_FACE_CHOICE
+    config UI_DEFAULT_FACE_OPENBOT
+        bool "OpenBot -- soft gradient orb in your Bot's colours"
+        depends on OPENBOT_ORB
+endchoice
+
+config UI_DEFAULT_FACE
+    int
+    default 2 if UI_DEFAULT_FACE_OPENBOT
