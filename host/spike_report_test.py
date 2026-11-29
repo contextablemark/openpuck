@@ -79,3 +79,54 @@ def test_no_session_exits_2(tmp_path):
     assert sr.main(["--from-log", _log("sanity-cycle01.log"), "--label", "T", "--out", out2]) == 0
     # in-place re-analysis
     assert sr.main(["--from-log", os.path.join(out2, "raw.log"), "--label", "T", "--out", out2]) == 0
+
+
+def _row(rows, name):
+    return next(r for r in rows if r["name"] == name)
+
+
+def test_reboot_is_gating():
+    lines = [
+        "I (100) spike_soak: EVT soak cycle=1 start",
+        "I (1000) main: TLM up=10.0 sess=ready beh=LISTENING vadsup=500 fps=16.0",
+        "I (500) main: TLM up=0.5 sess=ready beh=LISTENING vadsup=3 fps=16.0",
+        "I (9000) spike_soak: EVT soak cycle=1 stopped t=8900",
+    ]
+    s = sr.parse_lines(lines)
+    assert s["reboots"] == 1
+    rows = sr.verdict(s)
+    row = _row(rows, "reboots")
+    assert row["gating"] is True
+    assert row["passed"] is False
+    assert sr.exit_code(rows) == 1
+
+
+def test_boot_markers_count_once_with_up_decrease():
+    tlm1 = "I (1000) main: TLM up=10.0 vadsup=5"
+    tlm2 = "I (500) main: TLM up=0.5 vadsup=3"
+    boot = ["rst:0x3 (SW_RESET)", "I (30) boot: ESP-IDF v5", "I (40) cpu_start: App"]
+    assert sr.parse_lines([tlm1] + boot + [tlm2])["reboots"] == 1
+    # no TLM line straddles the reboot (up keeps rising)
+    assert sr.parse_lines([tlm1] + boot + ["I (900) main: TLM up=20.0"])["reboots"] == 1
+    # initial boot before the first TLM is not a reboot
+    assert sr.parse_lines(boot + [tlm1])["reboots"] == 0
+
+
+def test_vadsup_not_uptime():
+    s = sr.parse_lines(["I (1) main: TLM up=5.0 vadsup=999 fps=1"])
+    assert s["reboots"] == 0
+    assert float(sr.parse_lines.__globals__["KV"].findall("TLM up=5.0 vadsup=999")[0][1]) == 5.0
+
+
+def test_panic_is_gating():
+    lines = ["I (1) spike_soak: EVT soak cycle=1 start",
+             "Guru Meditation Error: Core  1 panic'ed (LoadProhibited)"]
+    rows = sr.verdict(sr.parse_lines(lines))
+    row = _row(rows, "panics")
+    assert row["gating"] is True and row["passed"] is False
+    assert sr.exit_code(rows) == 1
+
+
+def test_port_gaps_and_silent_counted():
+    s = sr.parse_lines(["### port gap 3.2 s", "### port silent 20 s, reopened", "### port gap 1 s"])
+    assert (s["port_gaps"], s["port_silent"]) == (2, 1)

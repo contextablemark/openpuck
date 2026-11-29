@@ -21,6 +21,8 @@ import sys
 from collections import defaultdict
 
 MAX_DROPS = 0
+MAX_REBOOTS = 0
+MAX_PANICS = 0
 MAX_PLAYBACK_DROP = 0
 MAX_ALLOC_FAILED_PER_SESSION_DELTA = 0
 FPS_MIN_SAMPLES = 5
@@ -40,6 +42,11 @@ SOAK_FAILED = "EVT soak failed"
 WINDOW = re.compile(r"EVT obk window (open|close) (.*)")
 OBK_CYCLE = re.compile(r"EVT obk cycle=(\d+)")
 SETTINGS = "SettingsApplied -- session #"
+# Boot markers: the ROM reset banner, the bootloader's IDF banner, and the app start line.
+RST = "rst:0x"
+BOOT_IDF = "boot: ESP-IDF"
+CPU_START = "cpu_start: "
+PANIC_MARKERS = ("Guru Meditation", "abort()", "Backtrace:", "***ERROR*** A stack overflow")
 
 # --- parsing -----------------------------------------------------------------
 
@@ -82,8 +89,37 @@ def parse_lines(lines):
     windows = []
     obk_cycles = set()
     implicit = {"started": True, "markers": 0, "settings": 0, "start_alloc": 0, "mid_alloc": 0}
+    # Reboot counting. Each gap between two consecutive TLM lines (and the tail after the
+    # last one) holds at most the reboots seen by two methods: the `up=` decrease across
+    # the gap (0/1), and the boot-marker lines inside it. Per gap we take the MAX of the
+    # methods, so one boot seen by both counts once, a boot that straddles no TLM line
+    # still counts via its markers, and two boots in one gap count twice if the markers
+    # show it. Markers per boot: one rst:0x, one "boot: ESP-IDF", and several cpu_start
+    # lines, so cpu_start only contributes 1 per gap. Markers before the first TLM line
+    # are the initial boot and ignored.
+    reboots = 0
+    gap = {"rst": 0, "idf": 0, "cpu": 0}
+    panics = port_gaps = port_silent = 0
+
+    def flush_gap(up_dec):
+        nonlocal reboots
+        reboots += max(up_dec, gap["rst"], gap["idf"], min(gap["cpu"], 1))
+        gap.update(rst=0, idf=0, cpu=0)
 
     for line in lines:
+        if "### port gap" in line:
+            port_gaps += 1
+        if "### port silent" in line:
+            port_silent += 1
+        if any(k in line for k in PANIC_MARKERS):
+            panics += 1
+        if tlm:
+            if RST in line:
+                gap["rst"] += 1
+            if BOOT_IDF in line:
+                gap["idf"] += 1
+            if CPU_START in line:
+                gap["cpu"] += 1
         m = SOAK.search(line)
         if m:
             soak = True
@@ -104,7 +140,12 @@ def parse_lines(lines):
             soak_failed = True
         target = cur if soak else implicit
         if " TLM " in line:
-            tlm.append(dict(KV.findall(line.split(" TLM ", 1)[1])))
+            # " TLM " split + \w+ keys: `up` is never confused with `vadsup`.
+            rec = dict(KV.findall(line.split(" TLM ", 1)[1]))
+            if tlm:
+                pu, nu = _num(tlm[-1].get("up")), _num(rec.get("up"))
+                flush_gap(1 if pu is not None and nu is not None and nu < pu else 0)
+            tlm.append(rec)
         m = OBK_CYCLE.search(line)
         if m:
             obk_cycles.add(int(m.group(1)))
@@ -151,10 +192,8 @@ def parse_lines(lines):
         if v is not None and "sess" in r and "beh" in r:
             fps[(r["sess"], r["beh"])].append(v)
     lowdma = [v for v in (_num(r.get("lowdma"), int) for r in tlm) if v is not None and v >= 0]
-    boots = 1 + sum(
-        1 for a, b in zip(tlm, tlm[1:])
-        if _num(a.get("up")) is not None and _num(b.get("up")) is not None and _num(b["up"]) < _num(a["up"])
-    )
+    if tlm:
+        flush_gap(0)
     return {
         "cycles": len(cycles) if soak else 0,
         "soak_done": soak_done,
@@ -170,7 +209,10 @@ def parse_lines(lines):
         "updrop": _per_boot_span(tlm, "updrop"),
         "txdrop": _per_boot_span(tlm, "txdrop"),
         "rxovf": _per_boot_span(tlm, "rxovf"),
-        "reboots": boots - 1,
+        "reboots": reboots,
+        "panics": panics,
+        "port_gaps": port_gaps,
+        "port_silent": port_silent,
         "lowdma": min(lowdma) if lowdma else None,
         "windows": windows,
         "obk_cycles": len(obk_cycles),
@@ -247,8 +289,14 @@ def verdict(summary, baseline=None, face_compare=False):
         _row("updrop", summary["updrop"], b.get("updrop"), False, None),
         _row("txdrop", summary["txdrop"], b.get("txdrop"), False, None),
         _row("rxovf", summary["rxovf"], b.get("rxovf"), False, None),
-        _row("reboots", summary["reboots"], b.get("reboots"), False, None),
+        _row("port_gaps", summary.get("port_gaps", 0), b.get("port_gaps"), False, None),
+        _row("port_silent", summary.get("port_silent", 0), b.get("port_silent"), False, None),
     ]
+    # A reboot or panic loses the live session: failures, with or without a baseline.
+    rows.insert(2, _row("reboots", summary["reboots"], b.get("reboots"), True,
+                        summary["reboots"] <= MAX_REBOOTS))
+    rows.insert(3, _row("panics", summary.get("panics", 0), b.get("panics"), True,
+                        summary.get("panics", 0) <= MAX_PANICS))
     for i, w in enumerate(summary["windows"], 1):
         rows.append(_row("window %d %s ms" % (i, w["what"]), w["ms"], None, False, None))
     if face_compare and baseline:
