@@ -17,6 +17,8 @@ static const char *TAG = "spike_soak";
 #define READY_TIMEOUT_MS 20000
 #define STOP_TIMEOUT_MS  180000
 #define NUDGE_DELAY_MS   1500
+#define RESTART_WAIT_MS  1500
+#define START_ATTEMPTS   3
 #define NUDGE_TEXT       "Tell me a five-sentence story about a lighthouse keeper."
 
 static spike_soak_hook_t s_before_start;
@@ -41,6 +43,8 @@ static void soak_task(void *arg)
     while (session_ctl_is_running() || session_ctl_is_busy()) {
         vTaskDelay(pdMS_TO_TICKS(200));
     }
+    /* session_ctl drops requests inside its post-stop cooldown; wait it out. */
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)CONFIG_OPENBOT_SOAK_GAP_S * 1000u));
 
     const uint32_t t_begin = now_ms();
     const uint32_t budget_ms = (uint32_t)CONFIG_OPENBOT_SOAK_MINUTES * 60u * 1000u;
@@ -54,11 +58,21 @@ static void soak_task(void *arg)
         if (s_before_start) s_before_start(cycle);
         session_ctl_request_start();
 
+        /* A request can be dropped (busy/cooldown in session_ctl.c): re-issue it. */
+        int attempts = 1;
+        uint32_t t_req = now_ms();
         bool ready = false;
         while (now_ms() - t0 < READY_TIMEOUT_MS) {
             if (dg_agent_is_ready()) {
                 ready = true;
                 break;
+            }
+            if (attempts < START_ATTEMPTS && !session_ctl_is_running() &&
+                now_ms() - t_req >= RESTART_WAIT_MS) {
+                attempts++;
+                ESP_LOGI(TAG, "EVT soak cycle=%u restart_request n=%d", (unsigned)cycle, attempts);
+                session_ctl_request_start();
+                t_req = now_ms();
             }
             vTaskDelay(pdMS_TO_TICKS(100));
         }
