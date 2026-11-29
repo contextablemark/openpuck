@@ -1,0 +1,63 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import spike_report as sr  # noqa: E402
+
+TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "spike")
+
+
+def _log(name):
+    return os.path.join(TESTDATA, name)
+
+
+def test_counts_drop_on_second_settings_applied():
+    lines = [
+        "I (100) spike_soak: EVT soak cycle=1 start",
+        "I (900) dg_agent: SettingsApplied -- session #1 is live",
+        "I (5000) dg_agent: SettingsApplied -- session #2 is live",
+        "I (9000) spike_soak: EVT soak cycle=1 stopped t=8900",
+    ]
+    assert sr.parse_lines(lines)["drops"] == 1
+
+
+def test_alloc_failed_attributed_to_open_window():
+    lines = [
+        "I (100) spike_soak: EVT soak cycle=1 start",
+        "I (900) dg_agent: SettingsApplied -- session #1 is live",
+        "I (1000) spike_soak: EVT obk window open cycle=1 what=send",
+        "E (1100) heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c",
+        "I (1800) spike_soak: EVT obk window close cycle=1 what=send ms=812 http=202 dmamin=1408 intmin=7680",
+        "E (2000) heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c",
+        "I (9000) spike_soak: EVT soak cycle=1 stopped t=8900",
+    ]
+    s = sr.parse_lines(lines)
+    assert s["alloc_failed_total"] == 2
+    assert s["alloc_failed_in_windows"] == 1
+
+    s = sr.parse_file(_log("sanity-cycle01.log"))
+    assert s["sessions"] == 1
+    assert s["drops"] == 0
+    assert s["alloc_failed_total"] == 4
+    assert s["alloc_failed_in_windows"] == 0
+
+
+def test_fps_grouped_by_sess_and_beh():
+    s = sr.parse_file(_log("sanity-cycle01.log"))
+    assert abs(sr.fps_stats(s)[("ready", "LISTENING")]["avg"] - 16.4) <= 0.2
+
+
+def test_baseline_delta():
+    sanity = sr.parse_file(_log("sanity-cycle01.log"))
+    cycle03 = sr.parse_file(_log("baseline-cycle03.log"))
+
+    rows = sr.verdict(cycle03, baseline=sanity)
+    row = next(r for r in rows if r["name"] == "alloc_failed_per_session_delta")
+    assert row["gating"] is True
+    assert row["passed"] is True
+
+    rows = sr.verdict(sanity, baseline=cycle03)
+    row = next(r for r in rows if r["name"] == "alloc_failed_per_session_delta")
+    assert row["passed"] is False
+    assert sr.exit_code(rows) == 1
