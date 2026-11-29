@@ -136,8 +136,9 @@ esp_err_t obk_field_init(obk_field_t *f, int n)
     f->scratch = pool + 3 * nn;
     f->base_t = pool + 6 * nn;
 
-    /* Double, as the reference: the angle is fract()ed, so a float rounding that
-     * crosses an integer would flip the pixel to the other end of the ramp. */
+    /* Baked in double to match the reference. (The per-frame loop is float:
+     * alpha is continuous across the 0/1 wrap, both ends being 1, so float
+     * rounding there cannot change the image.) */
     for (int i = 0; i < LAYERS; i++) {
         float *bt = f->base_t + (size_t)i * nn;
         for (int y = 0; y < n; y++) {
@@ -165,25 +166,24 @@ void obk_field_mesh(obk_field_t *f, const obk_palette_t *pal, float angle_deg)
         col[i][2] = (float)(pal->c[i] & 0xff) / 255.0f;
     }
 
-    double shift[LAYERS];
+    float sf[LAYERS], inv_a[LAYERS], inv_1b[LAYERS];
     for (int i = 0; i < LAYERS; i++) {
-        shift[i] = (double)L[i].k * (double)angle_deg / 360.0;
+        double s = (double)L[i].k * (double)angle_deg / 360.0;
+        s -= floor(s);
+        sf[i] = (float)s;
+        inv_a[i] = 1.0f / L[i].a;
+        inv_1b[i] = 1.0f / (1.0f - L[i].b);
     }
 
     for (size_t px = 0; px < nn; px++) {
         float rgb[3] = { 0.0f, 0.0f, 0.0f };
         for (int i = LAYERS - 1; i >= 0; i--) { /* bottom layer first */
-            double t = (double)f->base_t[(size_t)i * nn + px] - shift[i];
-            t -= floor(t);
-            float tf = (float)t;
-            float alpha;
-            if (tf < L[i].a) {
-                alpha = 1.0f - tf / L[i].a;
-            } else if (tf <= L[i].b) {
-                alpha = 0.0f;
-            } else {
-                alpha = (tf - L[i].b) / (1.0f - L[i].b);
+            float t = f->base_t[(size_t)i * nn + px] - sf[i];
+            if (t < 0.0f) {
+                t += 1.0f;
             }
+            float alpha = t < L[i].a ? 1.0f - t * inv_a[i]
+                                     : (t <= L[i].b ? 0.0f : (t - L[i].b) * inv_1b[i]);
             const float *c = col[L[i].c - 1];
             for (int j = 0; j < 3; j++) {
                 rgb[j] = c[j] * alpha + rgb[j] * (1.0f - alpha);
