@@ -36,6 +36,9 @@ static int streq(const char *a, const char *b)
 
 static int ends_with(const char *s, const char *suffix)
 {
+    if (!s || !suffix) {
+        return 0;
+    }
     size_t n = strlen(s), m = strlen(suffix);
     return n >= m && strcmp(s + n - m, suffix) == 0;
 }
@@ -233,6 +236,7 @@ static void no_origin_header(void)
 
 int main(void)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);
     send_sets_idempotency_key();
     send_202_parses_run_id();
     send_replay_queued_false();
