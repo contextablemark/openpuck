@@ -1,0 +1,131 @@
+#!/bin/sh
+# Check the home field's device renderer (main/obk_home_raster.c) against the
+# float port of OpenBot's shader (host/obk_home_ref.c), and pin its pixels:
+#   parity    every case in obk_home_tool.c, device against reference, with the
+#             glow, rings only, and dots scaled 2.5x (the per-pixel cell test):
+#             gradient pixels under one RGB565 step, dot pixels within two
+#   seq       60 incremental frames, 4 stripes, 1 stripe and rings only: every
+#             changed pixel invalidated, no dot left behind, at most 26 areas,
+#             and with one stripe the last frame equal to a fresh one
+#   face      main/face_obk_home.c driven through ui_face_t: the energy per
+#             session state, the rings' fast rise and the web's 5/s ease, the
+#             intro on activation and on a session start, the frozen hold and
+#             each ring's direction and speed
+#   golden    the case frames (glow and rings-only variants) against the
+#             SHA-256s in testdata/obk_home/states.sha256
+#
+# With OBK_HOME_VIDEO set to the web's reference recording (1464x1158, 30 fps:
+# "Orb Animation.mov"), it also extracts the frames it needs into
+# OBK_HOME_FRAMES (default build/obk_home/video) and writes the contact sheet,
+# build/obk_home/sheet.png: video against reference through the intro and the
+# loop, the rings close up, and the puck, device against reference.
+#
+# Requires a C compiler and python3 (and ffmpeg for the sheet). Nothing here
+# touches the device or the firmware build.
+#
+# REGENERATING THE GOLDEN HASHES, after an intended change to what the field
+# draws: check everything else passes and look at the PNGs, then
+#   OBK_HOME_GOLDEN=update sh host/obk_home.sh
+# and commit testdata/obk_home/states.sha256 with the change. They were made on
+# macOS arm64 with Apple clang and -ffp-contract=off; elsewhere a mismatch may
+# be libm, not a regression: compare the PNGs first.
+set -e
+cd "$(dirname "$0")"
+OUT=build/obk_home
+mkdir -p "$OUT"
+cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
+    -Iobk_orb_stubs -I../main -I. -o build/obk_home_tool \
+    obk_home_tool.c obk_home_ref.c ../main/obk_home_raster.c obk_orb_stubs/lvgl_fake.c -lm
+T=./build/obk_home_tool
+# The face reads its Kconfig values; these are the defaults (obk_orb_stubs's
+# sdkconfig.h holds only the orb's).
+cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
+    -DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=100 \
+    -DCONFIG_OPENBOT_HOME_GLOW_GAIN_PCT=100 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
+    -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=4 -DCONFIG_OPENBOT_HOME_ATTACK_HZ=20 \
+    -DCONFIG_OPENBOT_HOME_INTRO_ON_SESSION=1 -DCONFIG_OPENBOT_HOME_PHASE_TIMING=1 \
+    -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_test \
+    obk_home_face_test.c ../main/face_obk_home.c ../main/obk_home_raster.c obk_orb_stubs/lvgl_fake.c -lm
+
+fail=0
+$T parity || fail=1
+$T --rings parity || fail=1
+$T --scale 250 parity || fail=1
+$T seq || fail=1
+$T --stripes 1 seq || fail=1
+$T --rings seq || fail=1
+./build/obk_home_face_test || fail=1
+
+VARIANTS="glow rings"
+for v in $VARIANTS; do
+    rm -rf "$OUT/$v"
+    mkdir -p "$OUT/$v"
+    if [ "$v" = rings ]; then $T --rings states "$OUT/$v"; else $T states "$OUT/$v"; fi
+done
+python3 - "${OBK_HOME_GOLDEN:-check}" "$OUT" $VARIANTS <<'PY' || fail=1
+import glob
+import hashlib
+import os
+import sys
+
+from shot2png import png
+
+mode, out, variants = sys.argv[1], sys.argv[2], sys.argv[3:]
+GOLDEN = "testdata/obk_home/states.sha256"
+got = {}
+for v in variants:
+    for path in sorted(glob.glob(f"{out}/{v}/*.rgb")):
+        data = open(path, "rb").read()
+        png(path[:-4] + ".png", 466, 466, data)
+        got[f"{v}/{os.path.basename(path)}"] = hashlib.sha256(data).hexdigest()
+if mode == "update":
+    os.makedirs(os.path.dirname(GOLDEN), exist_ok=True)
+    with open(GOLDEN, "w") as f:
+        f.write("# SHA-256 of host/obk_home.sh's case frames, build/obk_home/<variant>/<case>.rgb.\n"
+                "# On an intended change: OBK_HOME_GOLDEN=update sh host/obk_home.sh (see its header).\n")
+        for k, h in got.items():
+            f.write(f"{h}  {k}\n")
+    print(f"golden updated ({len(got)} hashes in {GOLDEN})")
+    sys.exit(0)
+want = {}
+for line in open(GOLDEN):
+    if line.strip() and not line.startswith("#"):
+        h, k = line.split()
+        want[k] = h
+diff = sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))
+if diff:
+    print(f"golden FAILED ({len(diff)} of {len(want)} frames differ: {', '.join(diff)}; "
+          "if intended, see REGENERATING THE GOLDEN HASHES in host/obk_home.sh)")
+    sys.exit(1)
+print(f"golden ok ({len(got)} frames match {GOLDEN})")
+PY
+
+if [ "$fail" -ne 0 ]; then
+    echo "obk_home FAILED"
+    exit 1
+fi
+
+if [ -n "$OBK_HOME_VIDEO" ]; then
+    FR=${OBK_HOME_FRAMES:-$OUT/video}
+    mkdir -p "$FR"
+    for f in 3 10 18 26 38 120 270 570 780 990; do
+        n=$(printf '%04d' "$f")
+        [ -s "$FR/f$n.rgb" ] || ffmpeg -v error -y -i "$OBK_HOME_VIDEO" -vf "select=eq(n\,$f)" \
+            -frames:v 1 -f rawvideo -pix_fmt rgb24 "$FR/f$n.rgb"
+    done
+    $T puck "$OUT"
+    size=$($T sheet "$FR" "$OUT")
+    python3 - "$OUT" $size <<'PY'
+import sys
+
+from shot2png import png
+
+out, w, h = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+png(f"{out}/sheet.png", w, h, open(f"{out}/sheet.rgb", "rb").read())
+for side in ("dev", "ref"):
+    for name in ("rest", "ready", "voice", "intro03", "intro06"):
+        png(f"{out}/{side}_{name}.png", 466, 466, open(f"{out}/{side}_{name}.rgb", "rb").read())
+PY
+    echo "wrote $OUT/sheet.png"
+fi
+echo "obk_home ok"
