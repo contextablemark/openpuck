@@ -62,6 +62,10 @@ typedef struct {
     float intro;   /* uIntro, 0..1 */
     obk_home_rot_t rot[OBK_HOME_RINGS];
     obk_home_spec_t spec; /* all zero: no spectrum ring */
+    float dim;     /* 0..1: the rings' dots are drawn at 1 - dim of their alpha (the idle
+                    * clock's dimmer rings); 0, a session's, changes nothing */
+    float ox, oy;  /* the rings' centre (and the spectrum ring's), pixels right of and
+                    * below the panel's: the idle clock's burn-in drift; 0 in a session */
 } obk_home_frame_t;
 
 typedef struct {

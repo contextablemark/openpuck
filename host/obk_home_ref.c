@@ -108,7 +108,9 @@ void ref_shade(const ref_params_t *p, float gx, float gy, float out[4])
     }
 
     const float R = r_at(p, p->e_ring);
-    const double ang = atan2((double)dy, (double)dx);
+    /* The rings' centre, GL (y up). */
+    const float rcx = p->cx + p->ring_dx, rcy = p->cy - p->ring_dy;
+    const double ang = atan2((double)(gy - rcy), (double)(gx - rcx));
     for (int k = 0; k < 3; k++) {
         const float fk = (float)k;
         const int n = 84 - 10 * k;
@@ -121,7 +123,7 @@ void ref_shade(const ref_params_t *p, float gx, float gy, float out[4])
         volatile float n2 = fi * 1.7f, n3 = fi * 3.3f;
         const float h1 = ref_hash(fi + fk * 97.0f), h2 = ref_hash(n2 + fk * 13.0f), h3 = ref_hash(n3 + fk * 5.0f);
         const float rr = rk + (h1 - 0.5f) * R * 0.012f;
-        const float dcx = p->cx + (float)cos(ca) * rr, dcy = p->cy + (float)sin(ca) * rr;
+        const float dcx = rcx + (float)cos(ca) * rr, dcy = rcy + (float)sin(ca) * rr;
         const float size = (1.1f + 1.3f * h2 * (1.0f - 0.3f * fk)) * p->dot_s;
         const float ex = gx - dcx, ey = gy - dcy;
         const float dotv = 1.0f - smoothstepf(size - 1.0f * p->dot_s, size + 1.1f * p->dot_s, sqrtf(ex * ex + ey * ey));
@@ -181,7 +183,7 @@ int ref_spectrum(const ref_params_t *p, const ref_spec_t *sp, float *rgba)
     }
     const float R = r_at(p, p->e_ring);
     const float ig = smoothstepf(0.55f, 1.0f, p->intro) * fminf(sp->gain, 1.0f);
-    const float cx = p->cx, cy = (float)p->h - p->cy; /* screen y, down */
+    const float cx = p->cx + p->ring_dx, cy = (float)p->h - p->cy + p->ring_dy; /* screen y, down */
     int n = 0;
     for (int m = 0; m < 48; m++) {
         const float th = (float)(m * (6.2831853 / 48) + (double)sp->rot);

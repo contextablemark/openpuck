@@ -21,6 +21,8 @@ typedef struct {
     float ring_gain;   /* multiplies each dot's alpha (1 is the web) */
     int glow;          /* 0 draws the rings alone */
     int grain;         /* add the shader's grain */
+    float ring_dx, ring_dy; /* the rings' (and spectrum ring's) centre, device pixels right of and
+                             * below cx, cy: the idle clock's drift (obk_home_frame_t's ox, oy) */
 } ref_params_t;
 
 /* The shader's hash, fract(sin(n * 12.9898) * 43758.5453), as a GPU with an

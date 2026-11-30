@@ -58,6 +58,10 @@
  * the rings' side boxes or as one box round the whole spectrum ring, whichever
  * is fewer pixels that frame. With its gain at 0 it adds no sprite and no
  * work. host/obk_home_ref.c holds its float reference.
+ *
+ * THE IDLE CLOCK (face_obk_home.c) draws the same rings dimmer, at 1 - dim of
+ * their alpha, with their centre drifting a few pixels (ox, oy) against
+ * burn-in. Both are zero in a session, where they change nothing.
  */
 
 #include "obk_home_raster.h"
@@ -204,6 +208,7 @@ typedef struct {
 typedef struct {
     int w, h, gw, gh, nb;
     float cx, cy;     /* screen centre, pixels */
+    int32_t ccxq, ccyq; /* the rings' centre this frame (cx + ox, cy + oy), Q8 */
     float r0, dot_s, glow_gain, ring_gain;
     bool glow;
     bool spectrum;
@@ -903,6 +908,7 @@ static int build_spectrum(raster_t *r, const obk_home_frame_t *f, dots_t *ds, in
     const float R = r->r0 * r_scale(f->e_ring, f->intro);
     const float ig = smoothstepf(0.55f, 1.0f, f->intro) * (g->gain < 1.0f ? g->gain : 1.0f);
     const float r0 = 0.6f * R, step = 0.095f * R, push = 0.02f * R;
+    const float cx = r->cx + f->ox, cy = r->cy + f->oy;
     const float cr = cosf(g->rot), sr = sinf(g->rot);
     for (int m = 0; m < OBK_HOME_SPOKES; m++) {
         const float c = r->spoke_cos[m] * cr - r->spoke_sin[m] * sr;
@@ -921,7 +927,7 @@ static int build_spectrum(raster_t *r, const obk_home_frame_t *f, dots_t *ds, in
             }
             /* Stacked inward from 0.6 R, the bar leaning in a little as it fills. */
             const float rr = r0 - ((float)q * step + push * val);
-            if (!sprite_place(r, ds, n_spr, r->cx + c * rr, r->cy - sn * rr, (1.0f + 0.9f * fq) * r->dot_s, a, mix)) {
+            if (!sprite_place(r, ds, n_spr, cx + c * rr, cy - sn * rr, (1.0f + 0.9f * fq) * r->dot_s, a, mix)) {
                 continue;
             }
             sprite_t *sp = &ds->spr[n_spr];
@@ -939,7 +945,10 @@ static OUT_OF_LINE void build_sprites(raster_t *r, const obk_home_frame_t *f)
     const float e = f->e_ring;
     const float R = r->r0 * r_scale(e, f->intro);
     const float s = r->dot_s;
-    const float alpha = 0.28f * (1.0f + 0.4f * e) * r->ring_gain;
+    const float alpha = 0.28f * (1.0f + 0.4f * e) * r->ring_gain * (1.0f - f->dim);
+    const float cx = r->cx + f->ox, cy = r->cy + f->oy;
+    r->ccxq = ifloor(cx * 256.0f + 0.5f);
+    r->ccyq = ifloor(cy * 256.0f + 0.5f);
     const double T = fmod(f->t * 0.9, 6.283185307179586);
     const float sin_t = (float)sin(T), cos_t = (float)cos(T);
     int n_spr = 0;
@@ -981,7 +990,7 @@ static OUT_OF_LINE void build_sprites(raster_t *r, const obk_home_frame_t *f)
             const float cj = rg->cos_j[ti], sj = rg->sin_j[ti];
             const float cos_a = cj * cos_f - sj * sin_f, sin_a = sj * cos_f + cj * sin_f;
             const float rr = rk + d->jit * R;
-            const float sx = r->cx + cos_a * rr, sy = r->cy - sin_a * rr;
+            const float sx = cx + cos_a * rr, sy = cy - sin_a * rr;
             if (!sprite_place(r, ds, n_spr, sx, sy, d->size_u * s, a, 0.5f + 0.5f * sin_a)) {
                 continue;
             }
@@ -1065,25 +1074,27 @@ static OUT_OF_LINE uint32_t draw_sprite(const raster_t *r, uint16_t *px, int32_t
         }
         int xa = xs, xb = xs + len - 1;
         if (sp->own) {
-            /* The pixel's vector from the centre, GL, in half pixels: px2 = 2x
-             * + 1 - w and py2 = h - 2y - 1 (never zero). It is in the cell when
-             * it is on or after the cell's first edge and before its second;
-             * the cell is convex, so on a row that is one stretch of the run. */
-            const int32_t py2 = r->h - 2 * y - 1;
-            if (((sp->own & OWN_UPPER) && py2 < 0) || ((sp->own & OWN_LOWER) && py2 > 0)) {
+            /* The pixel's vector from the rings' centre, GL, in Q8 pixels: vx
+             * = x + .5 - cx and vy = cy - y - .5 (at the seam, a pixel on the
+             * axis is the upper cell's, as atan2 has it). It is in the cell
+             * when it is on or after the cell's first edge and before its
+             * second; the cell is convex, so on a row that is one stretch of
+             * the run. In 64 bits: the centre drifts by fractions of a pixel. */
+            const int64_t vy = (int64_t)r->ccyq - ((y << 8) + 128);
+            if (((sp->own & OWN_UPPER) && vy < 0) || ((sp->own & OWN_LOWER) && vy >= 0)) {
                 continue;
             }
-            const int32_t sl = 2 * sp->ely, sh = 2 * sp->ehy;
-            int32_t px2 = 2 * xa + 1 - r->w;
-            int32_t cl = sp->elx * py2 - sp->ely * px2, chi = sp->ehx * py2 - sp->ehy * px2;
+            const int64_t sl = 256 * (int64_t)sp->ely, sh = 256 * (int64_t)sp->ehy;
+            int64_t vx = ((int64_t)xa << 8) + 128 - r->ccxq;
+            int64_t cl = sp->elx * vy - sp->ely * vx, chi = sp->ehx * vy - sp->ehy * vx;
             while (xa <= xb && (cl < 0 || chi >= 0)) {
                 xa++;
                 cl -= sl;
                 chi -= sh;
             }
-            px2 = 2 * xb + 1 - r->w;
-            cl = sp->elx * py2 - sp->ely * px2;
-            chi = sp->ehx * py2 - sp->ehy * px2;
+            vx = ((int64_t)xb << 8) + 128 - r->ccxq;
+            cl = sp->elx * vy - sp->ely * vx;
+            chi = sp->ehx * vy - sp->ehy * vx;
             while (xb >= xa && (cl < 0 || chi >= 0)) {
                 xb--;
                 cl += sl;
