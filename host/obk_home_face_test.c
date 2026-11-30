@@ -12,6 +12,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "obk_home_raster.h"
@@ -64,16 +65,16 @@ static const obk_home_frame_t *frames(int n, double dt)
     return f;
 }
 
-#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION || CONFIG_OPENBOT_HOME_IDLE_CLOCK
 static int in_glass(int x, int y)
 {
     const float dx = x + 0.5f - 233.0f, dy = y + 0.5f - 233.0f;
     return dx * dx + dy * dy <= 233.0f * 233.0f;
 }
 
-/* Pixels in [x0, x1] x [y0, y1] where the canvas is not the field alone (the
- * gradient as last drawn, black off the glass, and the last frame's dots). */
-static int not_field(lv_obj_t *canvas, int x0, int y0, int x1, int y1)
+/* The field alone as it should stand on the canvas: the gradient as last
+ * drawn, black off the glass, and the last frame's dots. */
+static const uint16_t *field_want(void)
 {
     static uint16_t want[466 * 466];
     const uint16_t *g = obk_home_test_glow();
@@ -83,18 +84,37 @@ static int not_field(lv_obj_t *canvas, int x0, int y0, int x1, int y1)
         }
     }
     obk_home_test_redots(want, 466, obk_home_test_last(NULL));
+    return want;
+}
+
+/* Pixels in [x0, x1] x [y0, y1], outside skip if given, where the canvas is
+ * not the field alone. */
+static int not_field_but(lv_obj_t *canvas, int x0, int y0, int x1, int y1, const lv_area_t *skip)
+{
+    const uint16_t *want = field_want();
     const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
     int n = 0;
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
+            if (skip != NULL && x >= skip->x1 && x <= skip->x2 && y >= skip->y1 && y <= skip->y2) {
+                continue;
+            }
             n += px[y * 466 + x] != want[y * 466 + x];
         }
     }
     return n;
 }
 
+static int not_field(lv_obj_t *canvas, int x0, int y0, int x1, int y1)
+{
+    return not_field_but(canvas, x0, y0, x1, y1, NULL);
+}
+
 #define CAP(c) not_field(c, 60, 205, 405, 260)
 #define ALL(c) not_field(c, 0, 0, 465, 465)
+#endif
+
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
 
 static void caption_tests(lv_obj_t *canvas, double dt)
 {
@@ -220,7 +240,11 @@ static void caption_tests(lv_obj_t *canvas, double dt)
 }
 #endif
 
-int main(void)
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+#include "obk_home_idle_test.h"
+#endif
+
+int main(int argc, char **argv)
 {
     const double dt = 1.0 / 15.0;
     lv_obj_t *canvas = lvgl_fake_canvas(466, 466);
@@ -230,6 +254,21 @@ int main(void)
     }
     ui_face_obk_home.activate();
     s_ctx.canvas = canvas;
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+    if (argc == 3 && strcmp(argv[1], "--golden") == 0) {
+        return idle_golden(canvas, argv[2]);
+    }
+    if (argc == 3 && strcmp(argv[1], "--sheet") == 0) {
+        return idle_sheet(canvas, argv[2]);
+    }
+    if (argc == 3 && strcmp(argv[1], "--movie") == 0) {
+        return idle_movie(canvas, (uint32_t)strtoul(argv[2], NULL, 16));
+    }
+#endif
+    if (argc > 1) {
+        fprintf(stderr, "usage: obk_home_face_test [--golden DIR | --sheet DIR | --movie RRGGBB]\n");
+        return 2;
+    }
     s_ctx.stopped = true;
     s_ctx.behaviour = UI_BEHAVIOUR_DISCONNECTED;
 
@@ -344,6 +383,10 @@ int main(void)
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
     printf("face (caption):\n");
     caption_tests(canvas, dt);
+#endif
+
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+    idle_tests(canvas);
 #endif
 
     printf("face %s\n", s_fail ? "FAILED" : "ok");

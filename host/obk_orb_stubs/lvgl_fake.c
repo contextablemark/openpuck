@@ -12,6 +12,8 @@ struct lv_obj_t {
 static int s_invalidations;
 static int s_have_union;
 static lv_area_t s_union;
+#define FAKE_AREAS 64
+static lv_area_t s_areas[FAKE_AREAS];
 
 lv_obj_t *lvgl_fake_canvas(int w, int h)
 {
@@ -39,6 +41,9 @@ lv_draw_buf_t *lv_canvas_get_draw_buf(lv_obj_t *obj)
 void lv_obj_invalidate_area(lv_obj_t *obj, const lv_area_t *a)
 {
     (void)obj;
+    if (s_invalidations < FAKE_AREAS) {
+        s_areas[s_invalidations] = *a;
+    }
     s_invalidations++;
     if (!s_have_union) {
         s_union = *a;
@@ -74,6 +79,14 @@ lv_area_t lvgl_fake_union(void)
     return s_union;
 }
 
+int lvgl_fake_areas(const lv_area_t **areas)
+{
+    if (areas != NULL) {
+        *areas = s_areas;
+    }
+    return s_invalidations < FAKE_AREAS ? s_invalidations : FAKE_AREAS;
+}
+
 bool lv_obj_has_flag(const lv_obj_t *obj, uint32_t f)
 {
     return (obj->flags & f) != 0;
@@ -89,15 +102,26 @@ void lv_obj_remove_flag(lv_obj_t *obj, uint32_t f)
     obj->flags &= ~f;
 }
 
-/* LVGL 9.5's lv_font_fmt_txt.c, for the one cmap and kern format the
- * firmware's converted fonts use: the same glyph ids, kerning and rounding. */
+/* LVGL 9.5's lv_font_fmt_txt.c, for the cmap and kern formats the
+ * firmware's converted fonts use (format 0 and sparse, both tiny; kern
+ * classes): the same glyph ids, kerning and rounding. */
 static uint32_t fmt_txt_gid(const lv_font_fmt_txt_dsc_t *fd, uint32_t letter)
 {
     for (uint16_t i = 0; i < fd->cmap_num; i++) {
         const lv_font_fmt_txt_cmap_t *c = &fd->cmaps[i];
-        if (c->type == LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY && letter >= c->range_start &&
-            letter - c->range_start < c->range_length) {
-            return c->glyph_id_start + (letter - c->range_start);
+        if (letter < c->range_start || letter - c->range_start >= c->range_length) {
+            continue;
+        }
+        const uint32_t rcp = letter - c->range_start;
+        if (c->type == LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY) {
+            return c->glyph_id_start + rcp;
+        }
+        if (c->type == LV_FONT_FMT_TXT_CMAP_SPARSE_TINY && c->unicode_list != NULL) {
+            for (uint16_t k = 0; k < c->list_length; k++) {
+                if (c->unicode_list[k] == rcp) {
+                    return c->glyph_id_start + k;
+                }
+            }
         }
     }
     return 0;

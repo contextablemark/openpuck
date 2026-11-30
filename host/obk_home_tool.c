@@ -7,11 +7,15 @@
  *                         mean RGB565 error, gradient and dot pixels apart
  *   specparity            the spectrum ring over the rings, at several band
  *                         levels, voice levels, gains and flicker phases
+ *   idleparity            the idle clock's rings (dimmed, centre drifted a few
+ *                         pixels) against the reference
  *   seq                   60 incremental frames: every changed pixel inside an
  *                         invalidated area, no dot left behind, area count, and
  *                         (one stripe) the last frame equal to a fresh one; with
  *                         --spec the spectrum ring fades in mid-way, follows a
- *                         moving voice, and fades out again
+ *                         moving voice, and fades out again; with --idle the
+ *                         idle clock's rings dim and drift (faster than they
+ *                         do, to move every frame)
  *   states DIR            the golden frames, DIR/<name>.rgb (RGB888)
  *   puck DIR              device and reference frames for the contact sheet
  *   web T INTRO E OUT     a 1464x1158 reference frame laid out as the video
@@ -19,7 +23,8 @@
  *
  * Options before the mode: --rings (glow off), --stripes N (default 8), --scale
  * PCT (the dot scale, default 140), --gain PCT (ring gain, default 100), --spec
- * (seq: drive the spectrum ring); the defaults are Kconfig's.
+ * (seq: drive the spectrum ring), --idle (seq: the idle clock's rings); the
+ * defaults are Kconfig's.
  * Writes RGB888 .rgb; obk_home.sh turns them into PNGs.
  */
 #include <math.h>
@@ -38,7 +43,7 @@ static obk_home_cfg_t s_cfg = {
     .glow = true, .stripes = 8, /* CONFIG_OPENBOT_HOME_GLOW_STRIPES's default */
     .spectrum = true,           /* room only: it draws nothing until a frame asks */
 };
-static int s_seq_spec;
+static int s_seq_spec, s_seq_idle;
 
 static float dot_s(void)
 {
@@ -63,8 +68,10 @@ static ref_params_t ref_for(const obk_home_frame_t *f, double rot_t, float rot_e
         p.rot[k] = ref_rot(k, rot_t, rot_e);
     }
     p.glow_gain = (float)s_cfg.glow_gain_pct / 100.0f;
-    p.ring_gain = (float)s_cfg.ring_gain_pct / 100.0f;
+    p.ring_gain = (float)s_cfg.ring_gain_pct / 100.0f * (1.0f - f->dim);
     p.glow = s_cfg.glow;
+    p.ring_dx = f->ox;
+    p.ring_dy = f->oy;
     return p;
 }
 
@@ -259,6 +266,56 @@ static int spec_parity(void)
     return fail;
 }
 
+/* ---------------- the idle clock's rings ---------------- */
+
+typedef struct {
+    const char *name;
+    double t;
+    float e, dim, ox, oy;
+} icase_t;
+
+/* At rest (the session is over), at the default idle gain (70 %: dim 0.3)
+ * and mid-fade, the centre at sub-pixel offsets in each quadrant and at the
+ * drift's 3 px reach, and ten hours in. */
+static const icase_t ICASES[] = {
+    { "idle_a", 100.3, 0.0f, 0.3f, 2.37f, -1.61f },
+    { "idle_b", 1234.5, 0.0f, 0.3f, -2.9f, 2.95f },
+    { "idle_fade", 50.2, 0.12f, 0.11f, 0.4f, 0.21f },
+    { "idle_reach", 777.7, 0.0f, 0.3f, 3.0f, 3.0f },
+    { "idle_late", 36007.9, 0.0f, 0.3f, -0.7f, -2.2f },
+};
+#define NICASES (int)(sizeof ICASES / sizeof ICASES[0])
+
+static obk_home_frame_t idle_frame(const icase_t *k)
+{
+    obk_home_frame_t f = frame_at(k->t, k->e, k->e, 1.0f, k->e);
+    f.dim = k->dim;
+    f.ox = k->ox;
+    f.oy = k->oy;
+    return f;
+}
+
+static int idle_parity(void)
+{
+    init_or_die();
+    float *full = malloc(sizeof(float) * 4 * W * W);
+    float *bare = malloc(sizeof(float) * 4 * W * W);
+    int fail = 0;
+    for (int c = 0; c < NICASES; c++) {
+        const icase_t *k = &ICASES[c];
+        const obk_home_frame_t f = idle_frame(k);
+        compose_fresh(&f, s_px);
+        ref_params_t p = ref_for(&f, k->t, k->e);
+        ref_render(&p, full);
+        p.ring_gain = 0.0f;
+        ref_render(&p, bare);
+        fail |= compare(k->name, full, bare);
+    }
+    free(full);
+    free(bare);
+    return fail;
+}
+
 /* ---------------- incremental frames ---------------- */
 
 static int seq(void)
@@ -288,6 +345,15 @@ static int seq(void)
         obk_home_rot_advance(rot, eg, dt);
         f = (obk_home_frame_t){ .t = t, .e_glow = eg, .e_ring = er, .intro = intro };
         memcpy(f.rot, rot, sizeof rot);
+        if (s_seq_idle) {
+            /* From frame 30 the idle clock: the rings dim to 70 % over 15
+             * frames and their centre drifts, far faster than the real 3 px
+             * over 17 and 23 minutes, so that it moves every frame. */
+            const float k = i < 30 ? 0.0f : fminf(1.0f, (i - 29) / 15.0f);
+            f.dim = 0.3f * k * k * (3.0f - 2.0f * k);
+            f.ox = i < 30 ? 0.0f : 3.0f * (float)sin((i - 29) * 0.31);
+            f.oy = i < 30 ? 0.0f : 3.0f * (float)sin((i - 29) * 0.23);
+        }
         if (s_seq_spec) {
             /* Listening from frame 20 to 44: fades in over 4 frames with a
              * moving voice, then out over 5, and stays off (nothing left). */
@@ -364,9 +430,10 @@ static int seq(void)
         same = memcmp(fresh, s_px, sizeof fresh) == 0;
         fail |= !same;
     }
-    printf("seq[stripes %d%s,s%d] %s (60 frames; max %d areas; loop mean: %.0f px invalidated = %.1f%% of the panel in %.1f areas, "
+    printf("seq[stripes %d%s,s%d%s] %s (60 frames; max %d areas; loop mean: %.0f px invalidated = %.1f%% of the panel in %.1f areas, "
            "%.0f gradient px, %.0f dot px)%s\n",
-           s_cfg.stripes, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct, fail ? "FAILED" : "ok", max_areas, sum_inv / n_loop,
+           s_cfg.stripes, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct, s_seq_idle ? ",idle" : "",
+           fail ? "FAILED" : "ok", max_areas, sum_inv / n_loop,
            100.0 * sum_inv / n_loop / (W * W), sum_areas / n_loop, sum_glow / n_loop, sum_dot / n_loop,
            same < 0 ? "" : same ? "; last frame equals a fresh one" : "; last frame DIFFERS from a fresh one");
     if (s_seq_spec) {
@@ -434,6 +501,14 @@ static int states(const char *dir)
         widen(s_px, rgb, W * W);
         char path[512];
         snprintf(path, sizeof path, "%s/%s.rgb", dir, SCASES[c].name);
+        rc = write_file(path, rgb, sizeof rgb);
+    }
+    for (int c = 0; c < NICASES && rc == 0; c++) {
+        const obk_home_frame_t f = idle_frame(&ICASES[c]);
+        compose_fresh(&f, s_px);
+        widen(s_px, rgb, W * W);
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s.rgb", dir, ICASES[c].name);
         rc = write_file(path, rgb, sizeof rgb);
     }
     return rc;
@@ -696,6 +771,8 @@ int main(int argc, char **argv)
             s_cfg.ring_gain_pct = atoi(argv[++a]);
         } else if (strcmp(argv[a], "--spec") == 0) {
             s_seq_spec = 1;
+        } else if (strcmp(argv[a], "--idle") == 0) {
+            s_seq_idle = 1;
         } else {
             fprintf(stderr, "unknown option %s\n", argv[a]);
             return 2;
@@ -711,6 +788,9 @@ int main(int argc, char **argv)
     if (strcmp(mode, "specparity") == 0) {
         return spec_parity();
     }
+    if (strcmp(mode, "idleparity") == 0) {
+        return idle_parity();
+    }
     if (strcmp(mode, "states") == 0 && a + 1 < argc) {
         return states(argv[a + 1]);
     }
@@ -725,7 +805,7 @@ int main(int argc, char **argv)
     if (strcmp(mode, "sheet") == 0 && a + 2 < argc) {
         return sheet(argv[a + 1], argv[a + 2]);
     }
-    fprintf(stderr, "usage: obk_home_tool [--rings] [--stripes N] [--scale PCT] [--gain PCT] [--spec] "
-                    "parity | specparity | seq | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
+    fprintf(stderr, "usage: obk_home_tool [--rings] [--stripes N] [--scale PCT] [--gain PCT] [--spec] [--idle] "
+                    "parity | specparity | idleparity | seq | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
     return 2;
 }

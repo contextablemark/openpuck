@@ -101,3 +101,6 @@ lv_obj_t *lvgl_fake_canvas(int w, int h);
 int lvgl_fake_invalidations(void);
 void lvgl_fake_reset_invalidations(void);
 lv_area_t lvgl_fake_union(void);
+/* The areas invalidated since the last reset, in order (at most the first 64:
+ * check lvgl_fake_invalidations() for more). */
+int lvgl_fake_areas(const lv_area_t **areas);

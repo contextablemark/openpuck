@@ -25,11 +25,22 @@
 #             cleared at once by a flush, by listening or by a frozen session,
 #             faded when the speech ends, nothing left behind, only its own
 #             box invalidated, the centre handed back to the status word
+#   idle      the idle clock (main/obk_home_idle.c, face_obk_home.c's
+#             obk_home_idle_frame): its rings, dimmed and with their centre
+#             drifted, against the reference (idleparity) and incrementally
+#             (--idle seq); and through the face, built at the defaults and as
+#             the board runs it (rings only, gain 175): the fade from the
+#             session's rings, the rings and the time each against a float
+#             reference, a minute changing (only the time's box and the dots
+#             invalidated, nothing left of the old time), 24-hour and the
+#             next alarm, drift, colour, waking into a session with the intro,
+#             and starting over the stopwatch or a ring
 #   caption   the speaking caption's logic (main/obk_caption.c): chunks by
 #             measured width, pacing by bytes, alignment to playback, the last
 #             sentence, barge-in, UTF-8
 #   golden    the case frames (glow and rings-only variants, default dot
-#             scale, the spectrum cases too) against the SHA-256s in
+#             scale, the spectrum and idle cases too, and the idle clock with
+#             its time as the board draws it) against the SHA-256s in
 #             testdata/obk_home/states.sha256
 #
 # With OBK_HOME_VIDEO set to the web's reference recording (1464x1158, 30 fps:
@@ -56,17 +67,25 @@ cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
     obk_home_tool.c obk_home_ref.c ../main/obk_home_raster.c obk_orb_stubs/lvgl_fake.c -lm
 T=./build/obk_home_tool
 # The face reads its Kconfig values; these are the defaults (obk_orb_stubs's
-# sdkconfig.h holds only the orb's).
-cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
-    -DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=140 \
-    -DCONFIG_OPENBOT_HOME_GLOW_GAIN_PCT=100 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
-    -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=8 -DCONFIG_OPENBOT_HOME_ATTACK_HZ=20 \
+# sdkconfig.h holds only the orb's). It is built twice: at the defaults, and
+# as the board runs it (rings only, ring gain 175), which also writes the
+# idle clock's golden frames.
+FACE_CFG="-DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=140 \
+    -DCONFIG_OPENBOT_HOME_GLOW_GAIN_PCT=100 -DCONFIG_OPENBOT_HOME_ATTACK_HZ=20 \
     -DCONFIG_OPENBOT_HOME_INTRO_ON_SESSION=1 -DCONFIG_OPENBOT_HOME_PHASE_TIMING=1 \
     -DCONFIG_OPENBOT_HOME_LISTEN_SPECTRUM=1 -DCONFIG_OPENBOT_HOME_SPEAK_CAPTION=1 -DCONFIG_OPENBOT_HOME_CAPTION_WHITE_PCT=20 \
-    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE \
-    -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_test \
-    obk_home_face_test.c ../main/face_obk_home.c ../main/obk_home_raster.c ../main/obk_caption.c \
-    ../main/obk_home_caption.c ../main/font_panel_28.c obk_orb_stubs/lvgl_fake.c -lm
+    -DCONFIG_OPENBOT_HOME_IDLE_CLOCK=1 -DCONFIG_OPENBOT_HOME_IDLE_GAIN_PCT=70 -DCONFIG_OPENBOT_HOME_IDLE_FRAME_MS=100"
+FACE_SRC="obk_home_face_test.c obk_home_ref.c ../main/face_obk_home.c ../main/obk_home_raster.c ../main/obk_caption.c \
+    ../main/obk_home_caption.c ../main/obk_home_idle.c ../main/font_panel_28.c ../main/font_panel_18.c \
+    ../main/font_clock_52.c ../main/font_clock_15.c obk_orb_stubs/lvgl_fake.c"
+cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
+    -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=8 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
+    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_test \
+    $FACE_SRC -lm
+cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
+    -DCONFIG_OPENBOT_HOME_GLOW=0 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=175 \
+    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_board \
+    $FACE_SRC -lm
 # And the caption's logic on its own, with a stub font.
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -I../main -o build/obk_caption_test obk_caption_test.c ../main/obk_caption.c
 
@@ -91,14 +110,27 @@ $T --rings --spec seq || fail=1
 $T --rings --gain 175 --spec seq || fail=1
 $T --stripes 1 --spec seq || fail=1
 $T --scale 200 --rings --spec seq || fail=1
+$T idleparity || fail=1
+$T --rings idleparity || fail=1
+$T --rings --gain 175 idleparity || fail=1
+$T --scale 200 --rings idleparity || fail=1
+$T --idle seq || fail=1
+$T --rings --gain 175 --idle seq || fail=1
+$T --stripes 1 --idle seq || fail=1
+$T --scale 200 --rings --idle seq || fail=1
 ./build/obk_home_face_test || fail=1
+./build/obk_home_face_board || fail=1
 ./build/obk_caption_test || fail=1
 
-VARIANTS="glow rings"
+VARIANTS="glow rings idle"
 for v in $VARIANTS; do
     rm -rf "$OUT/$v"
     mkdir -p "$OUT/$v"
-    if [ "$v" = rings ]; then $T --rings states "$OUT/$v"; else $T states "$OUT/$v"; fi
+    case $v in
+    rings) $T --rings states "$OUT/$v" ;;
+    idle) ./build/obk_home_face_board --golden "$OUT/$v" || fail=1 ;;
+    *) $T states "$OUT/$v" ;;
+    esac
 done
 python3 - "${OBK_HOME_GOLDEN:-check}" "$OUT" $VARIANTS <<'PY' || fail=1
 import glob

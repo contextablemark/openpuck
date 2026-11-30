@@ -52,6 +52,21 @@
  * The two never share the centre: the spectrum ring waits for the caption to
  * be gone, the caption for the spectrum ring to have faded, and listening
  * takes the caption off at once.
+ *
+ * ASLEEP (CONFIG_OPENBOT_HOME_IDLE_CLOCK) ui.c's clock screen calls
+ * obk_home_idle_frame() in place of the stock orb clock's painter, and this
+ * draws the idle clock (obk_home_idle.h): the same rings, carrying on with
+ * the same clock, rotation and energy (which falls to 0, the session being
+ * over), at CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT of their alpha, their centre
+ * drifting round the stock clock's 3 px Lissajous against burn-in, and the
+ * time in the middle, in the caption's colour. No spectrum ring, no caption.
+ * Coming straight from the face it fades over IDLE_FADE_S, the rings dimming
+ * as the time comes up; from anything else (the stopwatch, a ring) it starts
+ * dim. The canvas is cleared once on the way in (whatever ui.c's overlays
+ * left on it goes) and once on the way out, and the first frame each way is
+ * drawn whole. Waking into a session plays the intro as it always has: the
+ * idle clock only shows while the session is stopped, and the face's own
+ * stopped-to-live edge restarts it.
  */
 
 #include <math.h>
@@ -67,11 +82,16 @@
 #include "ui_face.h"
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
 #include "obk_home_caption.h"
+#endif
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+#include "obk_home_idle.h"
+#endif
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION || CONFIG_OPENBOT_HOME_IDLE_CLOCK
 #include "ui_tone.h"
 
-#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
-/* The caption takes the status word's ink (the user's colour, lifted to stay
- * readable, as "ready" is drawn), then CAPTION_WHITE_PCT of the way to white. */
+/* The caption, and the idle clock's time, take the status word's ink (the
+ * user's colour, lifted to stay readable, as "ready" is drawn), then
+ * CAPTION_WHITE_PCT of the way to white. */
 static uint32_t caption_ink(uint32_t tint)
 {
     static uint32_t s_tint = 0xFFFFFFFFu, s_ink;
@@ -88,7 +108,6 @@ static uint32_t caption_ink(uint32_t tint)
     }
     return s_ink;
 }
-#endif
 #endif
 
 #define CLOCK_START_S 7.0
@@ -110,6 +129,18 @@ static uint32_t caption_ink(uint32_t tint)
 #define SPEC_OUT_S 0.25f
 #define SPEC_TURN 0.04f
 
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+/* Falling asleep: the rings dim and the time comes up over this long. */
+#define IDLE_FADE_S 1.5f
+/* How much of the rings' alpha the idle clock takes away, once faded. */
+#define IDLE_DIM (1.0f - CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT / 100.0f)
+/* The stock clock's burn-in drift (ui_clock.c): a 3 px Lissajous, 17 minutes
+ * across and 23 down. The rings take the fraction, the time whole pixels. */
+#define DRIFT_PX (3.0f * (float)PANEL_SIZE / 466.0f)
+#define DRIFT_X_MS (17u * 60u * 1000u)
+#define DRIFT_Y_MS (23u * 60u * 1000u)
+#endif
+
 /* Statics are a few dozen bytes; the field's buffers live in PSRAM. */
 static lv_obj_t *s_canvas;
 static int64_t s_t0_us;      /* clock origin; 0 = stamp on the next frame */
@@ -127,6 +158,15 @@ static float s_spec_rot;
 static obk_home_spec_t s_spec_lv; /* the levels it shows: held from listening while it fades out */
 #endif
 
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+static bool s_idle;          /* the idle clock owns the canvas */
+static bool s_idle_enter;    /* its next frame starts afresh (ui.c's owner hook, a face switch) */
+static bool s_idle_fade;     /* and fades in, coming straight from the face */
+static float s_idle_k;       /* the fade, 0..1 */
+static int64_t s_wall_us;    /* the frame clock the face last saw, for the idle clock's 32-bit ms */
+static uint32_t s_idle_log_mm = UINT32_MAX;
+#endif
+
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
 static uint32_t s_acc_field, s_acc_glow, s_acc_dots, s_acc_total;
 static uint32_t s_acc_glow_px, s_acc_dot_px, s_acc_inv_px, s_acc_areas, s_acc_n;
@@ -134,6 +174,7 @@ static uint32_t s_acc_build, s_acc_erase, s_acc_blend, s_acc_erase_px;
 static uint32_t s_acc_spec_n, s_acc_spec_build, s_acc_spec_us, s_acc_spec_px, s_acc_spec_erase_px;
 static uint32_t s_acc_spec_inv, s_acc_spec_areas;
 static uint32_t s_acc_cap_us, s_acc_cap_px, s_acc_cap_inv, s_acc_cap_areas;
+static uint32_t s_acc_idle_n, s_acc_idle_us, s_acc_idle_px, s_acc_idle_inv;
 #endif
 
 static esp_err_t init(lv_obj_t *canvas)
@@ -168,6 +209,12 @@ static esp_err_t init(lv_obj_t *canvas)
         return err;
     }
 #endif
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+    err = obk_home_idle_text_init((int)buf->header.w, (int)buf->header.h);
+    if (err != ESP_OK) {
+        return err;
+    }
+#endif
     s_canvas = canvas;
     return ESP_OK;
 }
@@ -194,6 +241,12 @@ static void activate(void)
 #endif
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
     obk_home_caption_activate();
+#endif
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+    obk_home_idle_text_reset();
+    s_idle = false;
+    s_idle_enter = true; /* should the clock be up, its next frame starts afresh, dim */
+    s_idle_fade = false;
 #endif
 }
 
@@ -227,8 +280,111 @@ static inline float ease(float cur, float want, float hz, float dt)
     return cur + (want - cur) * (1.0f - expf(-hz * dt));
 }
 
+#if CONFIG_OPENBOT_HOME_PHASE_TIMING
+/* One frame's phases into the 60-frame averages, logged as one line. idle:
+ * the frame was the idle clock's (no caption; the time's own share instead). */
+static void account(int64_t total_us, bool idle)
+{
+    obk_home_stats_t st;
+    obk_home_last_stats(&st);
+    s_acc_total += (uint32_t)total_us;
+    s_acc_field += st.field_us;
+    s_acc_glow += st.glow_us;
+    s_acc_dots += st.dots_us;
+    s_acc_glow_px += st.glow_px;
+    s_acc_dot_px += st.dot_px;
+    s_acc_inv_px += st.inv_px;
+    s_acc_areas += st.areas;
+    s_acc_build += st.build_us;
+    s_acc_erase += st.erase_us;
+    s_acc_blend += st.blend_us;
+    s_acc_erase_px += st.erase_px;
+    s_acc_spec_n += st.spec_n;
+    s_acc_spec_build += st.spec_build_us;
+    s_acc_spec_us += st.spec_us;
+    s_acc_spec_px += st.spec_px;
+    s_acc_spec_erase_px += st.spec_erase_px;
+    s_acc_spec_inv += st.spec_inv_px;
+    s_acc_spec_areas += st.spec_areas;
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    if (!idle) {
+        obk_home_caption_stats_t cs;
+        obk_home_caption_last_stats(&cs);
+        s_acc_cap_us += cs.us;
+        s_acc_cap_px += cs.px;
+        s_acc_cap_inv += cs.inv_px;
+        s_acc_cap_areas += cs.areas;
+    }
+#endif
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+    if (idle) {
+        obk_home_idle_stats_t is;
+        obk_home_idle_text_last_stats(&is);
+        s_acc_idle_n++;
+        s_acc_idle_us += is.us;
+        s_acc_idle_px += is.px;
+        s_acc_idle_inv += is.inv_px;
+    }
+#else
+    (void)idle;
+#endif
+    if (++s_acc_n >= 60) {
+        /* New fields go on the end: what parses the older line still does.
+         * build, erase and blend split dots. The spectrum ring's share of
+         * dots (spec: sprites, list us, erase + draw us, px drawn, px put
+         * back, px and areas it added to the invalidation) and the caption's
+         * (cap: us outside total, px blended and put back, px and areas
+         * invalidated) follow, averaged like the rest; areas to 2 places.
+         * Then the idle clock's: how many of the 60 frames were its
+         * (idle_n), and its time's share averaged over those (us outside
+         * total, px blended and put back, px invalidated). */
+        const uint32_t in = s_acc_idle_n ? s_acc_idle_n : 1;
+        ESP_LOGI("face_obk_home",
+                 "EVT obkhome phase field=%u glow=%u dots=%u total=%u glow_px=%u dot_px=%u inv_px=%u areas=%u "
+                 "e=%.2f/%.2f build=%u erase=%u blend=%u erase_px=%u "
+                 "spec_n=%u spec_build=%u spec_us=%u spec_px=%u spec_erase_px=%u spec_inv_px=%u spec_areas=%.2f "
+                 "cap_us=%u cap_px=%u cap_inv_px=%u cap_areas=%.2f "
+                 "idle_n=%u idle_us=%u idle_px=%u idle_inv_px=%u",
+                 (unsigned)(s_acc_field / s_acc_n), (unsigned)(s_acc_glow / s_acc_n),
+                 (unsigned)(s_acc_dots / s_acc_n), (unsigned)(s_acc_total / s_acc_n),
+                 (unsigned)(s_acc_glow_px / s_acc_n), (unsigned)(s_acc_dot_px / s_acc_n),
+                 (unsigned)(s_acc_inv_px / s_acc_n), (unsigned)(s_acc_areas / s_acc_n), (double)s_e_ring,
+                 (double)s_e_glow, (unsigned)(s_acc_build / s_acc_n), (unsigned)(s_acc_erase / s_acc_n),
+                 (unsigned)(s_acc_blend / s_acc_n), (unsigned)(s_acc_erase_px / s_acc_n),
+                 (unsigned)(s_acc_spec_n / s_acc_n), (unsigned)(s_acc_spec_build / s_acc_n),
+                 (unsigned)(s_acc_spec_us / s_acc_n), (unsigned)(s_acc_spec_px / s_acc_n),
+                 (unsigned)(s_acc_spec_erase_px / s_acc_n), (unsigned)(s_acc_spec_inv / s_acc_n),
+                 (double)s_acc_spec_areas / s_acc_n, (unsigned)(s_acc_cap_us / s_acc_n),
+                 (unsigned)(s_acc_cap_px / s_acc_n), (unsigned)(s_acc_cap_inv / s_acc_n),
+                 (double)s_acc_cap_areas / s_acc_n, (unsigned)s_acc_idle_n, (unsigned)(s_acc_idle_us / in),
+                 (unsigned)(s_acc_idle_px / in), (unsigned)(s_acc_idle_inv / in));
+        s_acc_field = s_acc_glow = s_acc_dots = s_acc_total = 0;
+        s_acc_glow_px = s_acc_dot_px = s_acc_inv_px = s_acc_areas = s_acc_n = 0;
+        s_acc_build = s_acc_erase = s_acc_blend = s_acc_erase_px = 0;
+        s_acc_spec_n = s_acc_spec_build = s_acc_spec_us = s_acc_spec_px = s_acc_spec_erase_px = 0;
+        s_acc_spec_inv = s_acc_spec_areas = 0;
+        s_acc_cap_us = s_acc_cap_px = s_acc_cap_inv = s_acc_cap_areas = 0;
+        s_acc_idle_n = s_acc_idle_us = s_acc_idle_px = s_acc_idle_inv = 0;
+    }
+}
+#endif
+
 static void render(const ui_render_ctx_t *ctx)
 {
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+    s_wall_us = ctx->now_us;
+    if (s_idle) {
+        /* Back from the idle clock: its time goes with everything else, and
+         * this frame is drawn whole (even frozen). */
+        s_idle = false;
+        obk_home_clear(ctx->canvas);
+        obk_home_idle_text_reset();
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+        obk_home_caption_activate();
+#endif
+        s_drawn = false;
+    }
+#endif
     if (s_t0_us == 0) {
         s_t0_us = ctx->now_us;
     }
@@ -332,66 +488,7 @@ static void render(const ui_render_ctx_t *ctx)
 #endif
     s_drawn = true;
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
-    obk_home_stats_t st;
-    obk_home_last_stats(&st);
-    s_acc_total += (uint32_t)(t_drawn - t_start);
-    s_acc_field += st.field_us;
-    s_acc_glow += st.glow_us;
-    s_acc_dots += st.dots_us;
-    s_acc_glow_px += st.glow_px;
-    s_acc_dot_px += st.dot_px;
-    s_acc_inv_px += st.inv_px;
-    s_acc_areas += st.areas;
-    s_acc_build += st.build_us;
-    s_acc_erase += st.erase_us;
-    s_acc_blend += st.blend_us;
-    s_acc_erase_px += st.erase_px;
-    s_acc_spec_n += st.spec_n;
-    s_acc_spec_build += st.spec_build_us;
-    s_acc_spec_us += st.spec_us;
-    s_acc_spec_px += st.spec_px;
-    s_acc_spec_erase_px += st.spec_erase_px;
-    s_acc_spec_inv += st.spec_inv_px;
-    s_acc_spec_areas += st.spec_areas;
-#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
-    obk_home_caption_stats_t cs;
-    obk_home_caption_last_stats(&cs);
-    s_acc_cap_us += cs.us;
-    s_acc_cap_px += cs.px;
-    s_acc_cap_inv += cs.inv_px;
-    s_acc_cap_areas += cs.areas;
-#endif
-    if (++s_acc_n >= 60) {
-        /* New fields go on the end: what parses the older line still does.
-         * build, erase and blend split dots. The spectrum ring's share of
-         * dots (spec: sprites, list us, erase + draw us, px drawn, px put
-         * back, px and areas it added to the invalidation) and the caption's
-         * (cap: us outside total, px blended and put back, px and areas
-         * invalidated) follow, averaged like the rest; areas to 2 places. */
-        ESP_LOGI("face_obk_home",
-                 "EVT obkhome phase field=%u glow=%u dots=%u total=%u glow_px=%u dot_px=%u inv_px=%u areas=%u "
-                 "e=%.2f/%.2f build=%u erase=%u blend=%u erase_px=%u "
-                 "spec_n=%u spec_build=%u spec_us=%u spec_px=%u spec_erase_px=%u spec_inv_px=%u spec_areas=%.2f "
-                 "cap_us=%u cap_px=%u cap_inv_px=%u cap_areas=%.2f",
-                 (unsigned)(s_acc_field / s_acc_n), (unsigned)(s_acc_glow / s_acc_n),
-                 (unsigned)(s_acc_dots / s_acc_n), (unsigned)(s_acc_total / s_acc_n),
-                 (unsigned)(s_acc_glow_px / s_acc_n), (unsigned)(s_acc_dot_px / s_acc_n),
-                 (unsigned)(s_acc_inv_px / s_acc_n), (unsigned)(s_acc_areas / s_acc_n), (double)s_e_ring,
-                 (double)s_e_glow, (unsigned)(s_acc_build / s_acc_n), (unsigned)(s_acc_erase / s_acc_n),
-                 (unsigned)(s_acc_blend / s_acc_n), (unsigned)(s_acc_erase_px / s_acc_n),
-                 (unsigned)(s_acc_spec_n / s_acc_n), (unsigned)(s_acc_spec_build / s_acc_n),
-                 (unsigned)(s_acc_spec_us / s_acc_n), (unsigned)(s_acc_spec_px / s_acc_n),
-                 (unsigned)(s_acc_spec_erase_px / s_acc_n), (unsigned)(s_acc_spec_inv / s_acc_n),
-                 (double)s_acc_spec_areas / s_acc_n, (unsigned)(s_acc_cap_us / s_acc_n),
-                 (unsigned)(s_acc_cap_px / s_acc_n), (unsigned)(s_acc_cap_inv / s_acc_n),
-                 (double)s_acc_cap_areas / s_acc_n);
-        s_acc_field = s_acc_glow = s_acc_dots = s_acc_total = 0;
-        s_acc_glow_px = s_acc_dot_px = s_acc_inv_px = s_acc_areas = s_acc_n = 0;
-        s_acc_build = s_acc_erase = s_acc_blend = s_acc_erase_px = 0;
-        s_acc_spec_n = s_acc_spec_build = s_acc_spec_us = s_acc_spec_px = s_acc_spec_erase_px = 0;
-        s_acc_spec_inv = s_acc_spec_areas = 0;
-        s_acc_cap_us = s_acc_cap_px = s_acc_cap_inv = s_acc_cap_areas = 0;
-    }
+    account(t_drawn - t_start, false);
 #endif
 }
 
@@ -402,3 +499,119 @@ const ui_face_t ui_face_obk_home = {
     .feed_pcm = NULL, /* levels are enough */
     .render = render,
 };
+
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
+void obk_home_idle_owner(bool up, bool was_taken)
+{
+    /* Called only when the owner changes, so up is the clock coming up: over
+     * the face, or over something that has painted the whole canvas. */
+    if (up) {
+        s_idle_enter = true;
+        s_idle_fade = !was_taken;
+    }
+}
+
+bool obk_home_idle_frame(const ui_clock_state_t *st)
+{
+    lv_obj_t *canvas = s_canvas;
+    if (canvas == NULL || st == NULL) {
+        return false;
+    }
+    /* st->now_ms is the same frame clock as a render's now_us, in 32-bit ms:
+     * carried on from the last frame seen, so it never wraps. */
+    const int64_t now_us = s_wall_us + (int64_t)(uint32_t)(st->now_ms - (uint32_t)(s_wall_us / 1000)) * 1000;
+    s_wall_us = now_us;
+    const int64_t t_frame = esp_timer_get_time();
+
+    if (s_idle_enter || !s_idle) {
+        /* Whatever was on the canvas -- the face and ui.c's overlays over it,
+         * or the stopwatch, a ring -- goes, and this frame is drawn whole. */
+        const bool fade = s_idle_enter ? s_idle_fade : true;
+        obk_home_clear(canvas);
+        obk_home_idle_text_reset();
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+        obk_home_caption_activate();
+#endif
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+        s_spec = s_spec_t = 0.0f;
+#endif
+        s_idle_k = fade ? 0.0f : 1.0f;
+        s_idle = true;
+        s_idle_enter = false;
+    }
+
+    /* The face's clock, carried on; asleep nothing holds it. */
+    if (s_t0_us == 0) {
+        s_t0_us = now_us;
+    }
+    if (s_hold_us != 0) {
+        s_t0_us += now_us - s_hold_us;
+        s_hold_us = 0;
+    }
+    const int64_t clock_us = now_us - s_t0_us;
+    int64_t d_us = clock_us - s_last_us;
+    s_last_us = clock_us;
+    d_us = d_us < 0 ? 0 : d_us;
+    float dt = (float)d_us * 1e-6f;
+    dt = dt > DT_CAP_S ? DT_CAP_S : dt;
+
+    s_intro += dt / INTRO_S;
+    s_intro = s_intro > 1.0f ? 1.0f : s_intro;
+    s_idle_k += dt / IDLE_FADE_S;
+    s_idle_k = s_idle_k > 1.0f ? 1.0f : s_idle_k;
+    const float k = s_idle_k * s_idle_k * (3.0f - 2.0f * s_idle_k);
+    s_e_ring = ease(s_e_ring, 0.0f, EASE_HZ, dt);
+    s_e_glow = ease(s_e_glow, 0.0f, EASE_HZ, dt);
+    obk_home_rot_advance(s_rot, s_e_glow, dt);
+
+    const float two_pi = 6.2831853f;
+    const float ox = DRIFT_PX * sinf(two_pi * (float)(st->now_ms % DRIFT_X_MS) / (float)DRIFT_X_MS);
+    const float oy = DRIFT_PX * sinf(two_pi * (float)(st->now_ms % DRIFT_Y_MS) / (float)DRIFT_Y_MS);
+    obk_home_frame_t f = {
+        .t = CLOCK_START_S + (double)clock_us * 1e-6,
+        .e_glow = s_e_glow,
+        .e_ring = s_e_ring,
+        .intro = s_intro,
+        .dim = k * IDLE_DIM,
+        .ox = ox,
+        .oy = oy,
+    };
+    memcpy(f.rot, s_rot, sizeof s_rot);
+
+    const uint32_t tint = st->tint_rgb & 0xFFFFFFu;
+    const obk_home_idle_text_t txt = {
+        .hh = st->hh,
+        .mm = st->mm,
+        .h12 = st->h12,
+        .next = st->next,
+        .ink = caption_ink(tint),
+        .hint = ui_tone_grey(tint, UI_HINT_RGB),
+        .opa = (uint8_t)(k * 255.0f + 0.5f),
+        .dx = (int)lroundf(ox),
+        .dy = (int)lroundf(oy),
+    };
+    obk_home_idle_text_before(canvas, &txt);
+    const int64_t t_start = esp_timer_get_time();
+    obk_home_draw(canvas, &f);
+    const int64_t t_drawn = esp_timer_get_time();
+    obk_home_idle_text_after(canvas);
+    s_drawn = true;
+#if CONFIG_OPENBOT_HOME_PHASE_TIMING
+    account(t_drawn - t_start, true);
+#endif
+
+    /* Once a minute, as the stock clock logs its own: what a frame costs
+     * while it sleeps, the rings and the time apart, and the area flushed. */
+    if ((uint32_t)st->mm != s_idle_log_mm) {
+        s_idle_log_mm = (uint32_t)st->mm;
+        obk_home_stats_t hs;
+        obk_home_idle_stats_t is;
+        obk_home_last_stats(&hs);
+        obk_home_idle_text_last_stats(&is);
+        ESP_LOGI("face_obk_home", "EVT obkhome idle draw %u us (rings %u text %u) inv_px=%u",
+                 (unsigned)(esp_timer_get_time() - t_frame), (unsigned)(t_drawn - t_start), (unsigned)is.us,
+                 (unsigned)(hs.inv_px + is.inv_px));
+    }
+    return true;
+}
+#endif

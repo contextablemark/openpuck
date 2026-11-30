@@ -1,0 +1,82 @@
+/*
+ * The openbot_home face's idle clock: what the panel shows while the puck
+ * sleeps (or the clock is swiped up) when openbot_home is the face. The
+ * face's own rings, dimmer and drifting a few pixels, with the time in their
+ * middle, in place of the stock orb clock's look (ui_clock.c). Everything
+ * else about the clock screen is ui.c's and unchanged: when it shows, how it
+ * wakes, the swipe to the stopwatch, the alarms ringing over it.
+ *
+ * The rings are face_obk_home.c's, drawn by obk_home_raster.c as in a session
+ * (the same rotation carries on, so falling asleep fades rather than cuts).
+ * The time is this file's: drawn straight into the face's canvas from the
+ * clock's own fonts, after the rings, copied aside and put back the way the
+ * speaking caption is (obk_home_caption.c), and redrawn only when what it
+ * shows changes: the minute, the next alarm, a pixel of drift, the colour, or
+ * its opacity while it fades in.
+ *
+ * LVGL task only, like everything the frame timer runs.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "esp_err.h"
+#include "lvgl.h"
+#include "ui_clock.h"
+
+/* ---- hooks into ui.c (each tagged "openbot-puck hook" there) ---- */
+
+/*
+ * paint_clock(), in place of ui_clock_frame() while openbot_home is the face:
+ * one idle frame. False when the face has never been set up, and nothing is
+ * drawn; ui.c then paints the stock clock. In face_obk_home.c.
+ */
+bool obk_home_idle_frame(const ui_clock_state_t *st);
+
+/*
+ * frame_timer_cb(), on a frame where what owns the screen changes: whether the
+ * clock owns it from now (up), and whether anything (the panel, a ring, the
+ * stopwatch, Echo, the clock) owned it the frame before (was_taken). The
+ * clock coming up straight over the face fades from the session's rings to
+ * the idle ones; over anything else it starts dim. In face_obk_home.c.
+ */
+void obk_home_idle_owner(bool up, bool was_taken);
+
+/* ---- the time (this file), the face's side ---- */
+
+typedef struct {
+    int hh, mm;        /* local, 24-hour */
+    bool h12;          /* "2:38" + "PM" rather than "14:38", as the stock clock */
+    const char *next;  /* the next-alarm line, "" or NULL for none */
+    uint32_t ink;      /* the digits and AM/PM, 0xRRGGBB */
+    uint32_t hint;     /* the next-alarm line, 0xRRGGBB */
+    uint8_t opa;       /* 0..255; 0 draws nothing */
+    int dx, dy;        /* the column's centre, whole pixels off the panel's */
+} obk_home_idle_text_t;
+
+/* PSRAM for the pixels under the text; w x h is the canvas. */
+esp_err_t obk_home_idle_text_init(int w, int h);
+
+/* The canvas was cleared: nothing of the text is on it. */
+void obk_home_idle_text_reset(void);
+
+/* Before the rings are drawn: this frame's text and, if it differs from what
+ * is on the canvas, put back what was under the old. */
+void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t);
+
+/* After the rings: draw the text if it is not on the canvas, and invalidate
+ * the one box that changed, if any. */
+void obk_home_idle_text_after(lv_obj_t *canvas);
+
+typedef struct {
+    uint32_t us;     /* before + after */
+    uint32_t px;     /* pixels blended and put back */
+    uint32_t inv_px; /* invalidated */
+    uint32_t areas;  /* 0 or 1 */
+} obk_home_idle_stats_t;
+
+void obk_home_idle_text_last_stats(obk_home_idle_stats_t *s);
+
+/* The box the text covers on the canvas, inclusive; false when none is. */
+bool obk_home_idle_text_box(lv_area_t *a);

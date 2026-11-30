@@ -24,6 +24,10 @@ if(CONFIG_OPENBOT_HOME_SPEAK_CAPTION)
     list(APPEND OPENBOT_SRCS obk_caption.c obk_home_caption.c)
 endif()
 
+if(CONFIG_OPENBOT_HOME_IDLE_CLOCK)
+    list(APPEND OPENBOT_SRCS obk_home_idle.c)
+endif()
+
 if(CONFIG_OPENBOT_PERSONA)
     list(APPEND OPENBOT_EMBED prompt/openbot-identity.md)
 endif()
