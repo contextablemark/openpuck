@@ -28,6 +28,9 @@
 #if CONFIG_MIC_NS_ENABLE
 #include "esp_ns.h"
 #endif
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+void obk_home_caption_flush(void);   /* openbot-puck hook: obk_home_caption.h's, without LVGL */
+#endif   /* openbot-puck hook */
 
 static const char *TAG = "audio_io";
 
@@ -2321,6 +2324,9 @@ void audio_io_set_capture_tap(audio_io_tap_t tap)
 
 void audio_io_flush(void)
 {
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+    obk_home_caption_flush();   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     /*
      * Not xStreamBufferReset(): that fails outright while a task is blocked
      * reading, which the drain task normally is -- so the old code silently did
@@ -2472,3 +2478,6 @@ void audio_io_stats(uint32_t *played, uint32_t *dropped, uint32_t *captured)
     if (dropped)  *dropped = s_dropped;
     if (captured) *captured = s_captured;
 }
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+size_t audio_io_ring_fill(void) { return s_ring != NULL ? xStreamBufferBytesAvailable(s_ring) : 0; }   /* openbot-puck hook */
+#endif   /* openbot-puck hook */

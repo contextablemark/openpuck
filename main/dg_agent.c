@@ -3128,6 +3128,10 @@ static void handle_json(const char *json, int len)
             if (s_cb.on_conversation_text) {
                 s_cb.on_conversation_text(role->valuestring, content->valuestring, s_cb.ctx);
             }
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+            extern void obk_home_caption_text(const char *role, const char *content);   /* openbot-puck hook */
+            obk_home_caption_text(role->valuestring, content->valuestring);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
         }
 
     } else if (strcmp(t, "UserStartedSpeaking") == 0) {

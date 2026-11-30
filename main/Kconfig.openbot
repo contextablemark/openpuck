@@ -327,7 +327,38 @@ menu "OpenBot Puck spike (Milestone 1)"
             invalidated, and the dots' time split into the sprite list
             (build), erasing last frame's (erase) and drawing (blend), with
             the pixels erased. A bench aid. Leave it off in anything that
-            ships.
+            ships. The spectrum ring's and the caption's shares follow on the
+            same line (spec_* and cap_*: microseconds, pixels drawn and put
+            back, pixels and areas invalidated).
+
+    config OPENBOT_HOME_LISTEN_SPECTRUM
+        bool "Home field: a spectrum ring while the user speaks"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            While listening, a ring of 48 spokes rises inside the rings: bars
+            of up to three soft dots round 0.6 R pointing in, the low band at
+            the bottom (pink), the mid at the sides and the high at the top
+            (periwinkle), each flickering at its own constant tempo, in the
+            rings' dot profile and palette. It fades in and out in a quarter
+            of a second. Not drawn at all outside listening, so the other
+            states cost what they did. Room for its sprites is about 90 kB
+            more PSRAM.
+
+    config OPENBOT_HOME_SPEAK_CAPTION
+        bool "Home field: a live caption while the puck speaks"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            While the agent speaks, one line of what it is saying sits in the
+            centre of the rings (Montserrat Medium 28, at most 330 px wide),
+            in the rings' side colour lightened for black. Each sentence is
+            shown when its audio reaches the speaker, not when its text
+            arrives, and its lines are paced across its audio by their
+            length; the last line fades out when the speech ends, and
+            barge-in, an interrupt or a stopped session clear it at once. The
+            user's words are never shown. A status confirmation flashed while
+            it speaks takes the centre back. About 40 kB of PSRAM once shown.
 
     config OPENBOT_PERSONA
         bool "Use the OpenBot Bot's persona"

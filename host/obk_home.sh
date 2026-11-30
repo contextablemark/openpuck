@@ -19,7 +19,12 @@
 #   face      main/face_obk_home.c driven through ui_face_t: the energy per
 #             session state, the rings' fast rise and the web's 5/s ease, the
 #             intro on activation and on a session start, the frozen hold and
-#             each ring's direction and speed
+#             each ring's direction and speed; the spectrum ring's fades; and
+#             the caption through the real font and a model of the playback
+#             ring: shown at playback not arrival, the user's words never,
+#             cleared at once by a flush, by listening or by a frozen session,
+#             faded when the speech ends, nothing left behind, only its own
+#             box invalidated, the centre handed back to the status word
 #   caption   the speaking caption's logic (main/obk_caption.c): chunks by
 #             measured width, pacing by bytes, alignment to playback, the last
 #             sentence, barge-in, UTF-8
@@ -57,8 +62,11 @@ cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
     -DCONFIG_OPENBOT_HOME_GLOW_GAIN_PCT=100 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
     -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=8 -DCONFIG_OPENBOT_HOME_ATTACK_HZ=20 \
     -DCONFIG_OPENBOT_HOME_INTRO_ON_SESSION=1 -DCONFIG_OPENBOT_HOME_PHASE_TIMING=1 \
+    -DCONFIG_OPENBOT_HOME_LISTEN_SPECTRUM=1 -DCONFIG_OPENBOT_HOME_SPEAK_CAPTION=1 \
+    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE \
     -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_test \
-    obk_home_face_test.c ../main/face_obk_home.c ../main/obk_home_raster.c obk_orb_stubs/lvgl_fake.c -lm
+    obk_home_face_test.c ../main/face_obk_home.c ../main/obk_home_raster.c ../main/obk_caption.c \
+    ../main/obk_home_caption.c ../main/font_panel_28.c obk_orb_stubs/lvgl_fake.c -lm
 # And the caption's logic on its own, with a stub font.
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -I../main -o build/obk_caption_test obk_caption_test.c ../main/obk_caption.c
 

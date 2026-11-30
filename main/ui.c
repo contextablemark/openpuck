@@ -516,6 +516,9 @@ extern const ui_face_t ui_face_obk_orb;   /* openbot-puck hook */
 #if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
 extern const ui_face_t ui_face_obk_home;   /* openbot-puck hook */
 #endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+#include "obk_home_caption.h"   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
 static const ui_face_t *const s_faces[] = {
     &ui_face_orb,
     &ui_face_spectrum,
@@ -2025,6 +2028,9 @@ static void paint_clock(uint32_t now)
  */
 static void update_status_shown(void)
 {
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+    if (obk_home_caption_centre(status_label, s_arc_text)) return;   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     const bool hide_status = s_arc_drawn;
     if (hide_status != lv_obj_has_flag(status_label, LV_OBJ_FLAG_HIDDEN)) {
         if (hide_status) {

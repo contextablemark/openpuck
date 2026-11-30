@@ -1,7 +1,12 @@
 /*
  * The openbot_home face's glue on the host: the energy each session state asks
  * for, the rings' fast rise and the web's 5/s ease, the intro on activation
- * and again on a session start, the frozen hold, and the rings' directions.
+ * and again on a session start, the frozen hold, and the rings' directions;
+ * the spectrum ring's fades while listening; and the caption while speaking,
+ * through the real glyphs and a model of the playback ring: shown at
+ * playback not arrival, the user's words never, cleared at once by a flush or
+ * by listening, faded when the ring runs dry, nothing left behind, only its
+ * own box invalidated, and the status label's centre handed back.
  * Drives main/face_obk_home.c through ui_face_t with made-up frames and reads
  * back what it handed obk_home_draw. Host only; run by host/obk_home.sh.
  */
@@ -11,6 +16,22 @@
 
 #include "obk_home_raster.h"
 #include "ui_face.h"
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+#include "obk_home_caption.h"
+#endif
+
+/* The playback ring, as the caption reads it (audio_io.c on the device). */
+static uint32_t s_queued, s_fill;
+void audio_io_stats(uint32_t *played, uint32_t *dropped, uint32_t *captured)
+{
+    if (played) *played = s_queued;
+    if (dropped) *dropped = 0;
+    if (captured) *captured = 0;
+}
+size_t audio_io_ring_fill(void)
+{
+    return s_fill;
+}
 
 extern const ui_face_t ui_face_obk_home;
 
@@ -42,6 +63,162 @@ static const obk_home_frame_t *frames(int n, double dt)
     }
     return f;
 }
+
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+static int in_glass(int x, int y)
+{
+    const float dx = x + 0.5f - 233.0f, dy = y + 0.5f - 233.0f;
+    return dx * dx + dy * dy <= 233.0f * 233.0f;
+}
+
+/* Pixels in [x0, x1] x [y0, y1] where the canvas is not the field alone (the
+ * gradient as last drawn, black off the glass, and the last frame's dots). */
+static int not_field(lv_obj_t *canvas, int x0, int y0, int x1, int y1)
+{
+    static uint16_t want[466 * 466];
+    const uint16_t *g = obk_home_test_glow();
+    for (int y = 0; y < 466; y++) {
+        for (int x = 0; x < 466; x++) {
+            want[y * 466 + x] = (g != NULL && in_glass(x, y)) ? g[y * 466 + x] : 0;
+        }
+    }
+    obk_home_test_redots(want, 466, obk_home_test_last(NULL));
+    const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+    int n = 0;
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            n += px[y * 466 + x] != want[y * 466 + x];
+        }
+    }
+    return n;
+}
+
+#define CAP(c) not_field(c, 60, 205, 405, 260)
+#define ALL(c) not_field(c, 0, 0, 465, 465)
+
+static void caption_tests(lv_obj_t *canvas, double dt)
+{
+    /* 32 bytes a millisecond: a frame at 15 fps plays 2133. */
+    const uint32_t per_frame = (uint32_t)(32000 * dt);
+    lv_obj_t *status = lvgl_fake_canvas(4, 4);
+    s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
+    s_ctx.source = UI_SRC_AGENT;
+    s_ctx.amp = 0.3f;
+    frames(5, dt);
+    check(CAP(canvas) == 0 && ALL(canvas) == 0, "speaking, no text: the field alone", CAP(canvas), 0);
+    obk_home_caption_text("user", "Hey, can you check the weather?");
+    obk_home_caption_text("assistant", "Tomorrow looks lovely.");
+    s_queued += 40000;
+    s_fill += 40000;
+    frame(dt);
+    check(CAP(canvas) == 0, "text and audio arrived, none played: nothing drawn", CAP(canvas), 0);
+    /* Playback: the frame where drained passes the lead (3840) is the first. */
+    int first = -1;
+    for (int i = 0; i < 4 && first < 0; i++) {
+        s_fill -= per_frame;
+        frame(dt);
+        if (CAP(canvas) > 0) {
+            first = i;
+        }
+    }
+    check(first == 1, "drawn on the frame playback passes start + lead (frame 2)", first, 1);
+    obk_home_caption_stats_t cs;
+    obk_home_caption_last_stats(&cs);
+    check(cs.areas == 1 && cs.inv_px > 0 && cs.inv_px < 340 * 40, "it invalidated one box, its own (under 340 x 40)",
+          cs.inv_px, 340 * 40);
+    check(obk_home_caption_centre(status, "speaking") && lv_obj_has_flag(status, LV_OBJ_FLAG_HIDDEN),
+          "status label hidden: the caption has the centre", 1, 1);
+    const int lit = CAP(canvas);
+    int steady = 1;
+    for (int i = 0; i < 12; i++) {
+        s_fill -= 100; /* a slow trickle: the same line */
+        frame(dt);
+        obk_home_caption_last_stats(&cs);
+        steady &= CAP(canvas) == lit;
+        obk_home_caption_centre(status, "speaking");
+    }
+    obk_home_caption_last_stats(&cs);
+    check(steady, "the line holds while the glow's stripes pass under it", CAP(canvas), lit);
+    check(obk_home_caption_centre(status, "volume 5") == false && CAP(canvas) == lit,
+          "a flashed status takes the centre back", 0, 0);
+    frame(dt);
+    check(CAP(canvas) == 0, "and the caption gives way the next frame, nothing left", CAP(canvas), 0);
+    lv_obj_remove_flag(status, LV_OBJ_FLAG_HIDDEN);
+    obk_home_caption_centre(status, "speaking");
+    frame(dt);
+    check(CAP(canvas) == lit, "back when the status says speaking again", CAP(canvas), lit);
+    obk_home_caption_centre(status, "speaking");
+    /* The ring runs dry: the line fades over 0.35 s (about 6 frames). */
+    s_fill = 0;
+    int fade_frames = 0;
+    for (int i = 0; i < 10; i++) {
+        frame(dt);
+        obk_home_caption_centre(status, "speaking");
+        fade_frames += CAP(canvas) > 0;
+    }
+    check(fade_frames >= 4 && fade_frames <= 6 && CAP(canvas) == 0 && ALL(canvas) == 0,
+          "the speech ends: faded out over 0.35 s, nothing left behind", fade_frames, 5);
+    check(!obk_home_caption_centre(status, "speaking"), "and the centre is the status label's again", 0, 0);
+
+    /* Barge-in: a flush takes it off in one frame. */
+    obk_home_caption_text("assistant", "This is a long answer that you are about to interrupt.");
+    s_queued += 90000;
+    s_fill += 90000;
+    s_fill -= 3 * per_frame;
+    frame(dt);
+    check(CAP(canvas) > 0, "a new reply playing", CAP(canvas), 1);
+    obk_home_caption_flush();
+    s_fill = 0;
+    frame(dt);
+    check(CAP(canvas) == 0 && ALL(canvas) == 0, "barge-in: gone in one frame, no fade, nothing left", CAP(canvas), 0);
+    s_queued += 20000;
+    s_fill += 20000;
+    frames(3, dt);
+    check(CAP(canvas) == 0, "the reply's audio still arriving does not bring it back", CAP(canvas), 0);
+    s_fill = 0;
+
+    /* Listening takes it off at once, and the spectrum ring follows. */
+    obk_home_caption_text("assistant", "Anything else?");
+    s_queued += 30000;
+    s_fill += 30000 - 3 * per_frame;
+    frame(dt);
+    check(CAP(canvas) > 0, "speaking again", CAP(canvas), 1);
+    s_ctx.behaviour = UI_BEHAVIOUR_LISTENING;
+    s_ctx.source = UI_SRC_MIC;
+    const obk_home_frame_t *f = frame(dt);
+    obk_home_stats_t hs;
+    obk_home_last_stats(&hs);
+    check(ALL(canvas) == 0, "listening: the caption is off at once, nothing left", ALL(canvas), 0);
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+    check(f->spec.gain == 0.0f, "the spectrum ring waits that frame (never both at once)", f->spec.gain, 0.0);
+    f = frame(dt);
+    check(f->spec.gain > 0.0f, "and rises the next", f->spec.gain, 0.26);
+    s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
+    s_ctx.source = UI_SRC_AGENT;
+    f = frame(dt);
+    check(f->spec.gain > 0.0f && CAP(canvas) == ALL(canvas), "speaking: the spectrum ring fades before any caption",
+          f->spec.gain, 0.5);
+    frames(4, dt);
+    f = obk_home_test_last(NULL);
+    check(f->spec.gain == 0.0f && CAP(canvas) > 0, "then the caption, the spectrum ring gone", CAP(canvas), 1);
+#endif
+    (void)f;
+    /* A session that fails mid-sentence: the face holds its last frame, but
+     * the line comes off (the status word takes the centre). */
+    obk_home_caption_text("assistant", "Let me look that up for you.");
+    s_queued += 40000;
+    s_fill += 40000 - 3 * per_frame;
+    frames(2, dt);
+    check(CAP(canvas) > 0, "a line up", CAP(canvas), 1);
+    s_ctx.frozen = true;
+    frame(dt);
+    check(ALL(canvas) == 0, "frozen: the line is taken off, nothing left", ALL(canvas), 0);
+    s_ctx.frozen = false;
+    s_fill = 0;
+    frames(10, dt);
+    check(ALL(canvas) == 0, "the end: the field alone", ALL(canvas), 0);
+}
+#endif
 
 int main(void)
 {
@@ -123,6 +300,51 @@ int main(void)
     s_ctx.frozen = false;
     f = frame(dt);
     check(fabs(f->t - (t0 + dt)) < 1e-6, "resumed: the clock skipped the freeze", f->t, t0 + dt);
+
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+    printf("face (spectrum ring):\n");
+    s_ctx.behaviour = UI_BEHAVIOUR_IDLE;
+    s_ctx.amp = 0.0f;
+    f = frames(10, dt);
+    check(f->spec.gain == 0.0f, "ready: no spectrum ring", f->spec.gain, 0.0);
+    s_ctx.behaviour = UI_BEHAVIOUR_LISTENING;
+    s_ctx.source = UI_SRC_MIC;
+    s_ctx.amp = 0.225f;
+    s_ctx.band_low = 0.8f;
+    s_ctx.band_mid = 0.5f;
+    s_ctx.band_high = 0.2f;
+    f = frame(dt);
+    const double g1 = (dt / 0.2) * (dt / 0.2) * (3 - 2 * dt / 0.2);
+    check(fabs(f->spec.gain - g1) < 1e-4, "listening: fades in (smoothstep over 0.2 s)", f->spec.gain, g1);
+    check(f->spec.low == 0.8f && f->spec.mid == 0.5f && f->spec.high == 0.2f && fabs(f->spec.v - 0.5) < 1e-6,
+          "bands as given, voice over the mic's full level", f->spec.v, 0.5);
+    f = frames(3, dt);
+    check(f->spec.gain == 1.0f, "full after 0.2 s", f->spec.gain, 1.0);
+    obk_home_stats_t hs;
+    obk_home_last_stats(&hs);
+    check(hs.spec_n > 0, "its dots drawn", hs.spec_n, 48);
+    const float t_a = f->spec.t;
+    f = frame(dt);
+    check(fabs(f->spec.t - t_a - dt) < 1e-5, "its flicker clock runs at real time", f->spec.t - t_a, dt);
+    s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
+    s_ctx.source = UI_SRC_AGENT;
+    s_ctx.amp = 0.0f;
+    s_ctx.band_low = s_ctx.band_mid = s_ctx.band_high = 0.0f;
+    f = frame(dt);
+    check(f->spec.gain > 0.0f && f->spec.gain < 1.0f, "listening ends: fading, not a pop", f->spec.gain, 0.5);
+    check(f->spec.low == 0.8f && fabs(f->spec.v - 0.5) < 1e-6,
+          "fading out with the last listening levels, not the agent's silence", f->spec.low, 0.8);
+    s_ctx.behaviour = UI_BEHAVIOUR_IDLE;
+    s_ctx.source = UI_SRC_MIC;
+    f = frames(3, dt);
+    obk_home_last_stats(&hs);
+    check(f->spec.gain == 0.0f && hs.spec_n == 0, "gone within 0.25 s, nothing drawn", hs.spec_n, 0);
+#endif
+
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    printf("face (caption):\n");
+    caption_tests(canvas, dt);
+#endif
 
     printf("face %s\n", s_fail ? "FAILED" : "ok");
     return s_fail;

@@ -39,6 +39,19 @@
  * shader's version swings every ring by t * 1.2 * speed * delta-energy at once
  * -- tens of radians after a few minutes -- which a voice moving energy
  * several times a second would turn into a spin.
+ *
+ * WHILE THE USER SPEAKS (LISTENING; CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM) a
+ * spectrum ring rises inside the rings: 48 spokes of up to three dots round
+ * 0.6 R pointing in, low band at the bottom, high at the top, each flickering
+ * at its own constant tempo (obk_home_raster.h's obk_home_spec_t). It fades
+ * in over SPEC_IN_S and out over SPEC_OUT_S -- quick, never a pop -- and at
+ * 0 it is not drawn at all, so every other state costs what it did.
+ *
+ * WHILE THE PUCK SPEAKS (CONFIG_OPENBOT_HOME_SPEAK_CAPTION) one line of its
+ * reply sits in the centre, in step with the speaker (obk_home_caption.c).
+ * The two never share the centre: the spectrum ring waits for the caption to
+ * be gone, the caption for the spectrum ring to have faded, and listening
+ * takes the caption off at once.
  */
 
 #include <math.h>
@@ -52,6 +65,9 @@
 
 #include "obk_home_raster.h"
 #include "ui_face.h"
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+#include "obk_home_caption.h"
+#endif
 
 #define CLOCK_START_S 7.0
 #define DT_CAP_S 0.1f
@@ -67,6 +83,11 @@
 
 #define ENERGY_READY 0.3f
 
+/* The spectrum ring's fades, and its slow turn (radians a second). */
+#define SPEC_IN_S 0.2f
+#define SPEC_OUT_S 0.25f
+#define SPEC_TURN 0.04f
+
 /* Statics are a few dozen bytes; the field's buffers live in PSRAM. */
 static lv_obj_t *s_canvas;
 static int64_t s_t0_us;      /* clock origin; 0 = stamp on the next frame */
@@ -77,11 +98,20 @@ static float s_e_ring, s_e_glow;
 static bool s_was_stopped;
 static bool s_drawn;         /* a frame is on the canvas since activation */
 static obk_home_rot_t s_rot[OBK_HOME_RINGS];
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+static float s_spec;         /* the spectrum ring's fade, 0..1 */
+static float s_spec_t;       /* its flicker clock, from when it last rose from 0 */
+static float s_spec_rot;
+static obk_home_spec_t s_spec_lv; /* the levels it shows: held from listening while it fades out */
+#endif
 
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
 static uint32_t s_acc_field, s_acc_glow, s_acc_dots, s_acc_total;
 static uint32_t s_acc_glow_px, s_acc_dot_px, s_acc_inv_px, s_acc_areas, s_acc_n;
 static uint32_t s_acc_build, s_acc_erase, s_acc_blend, s_acc_erase_px;
+static uint32_t s_acc_spec_n, s_acc_spec_build, s_acc_spec_us, s_acc_spec_px, s_acc_spec_erase_px;
+static uint32_t s_acc_spec_inv, s_acc_spec_areas;
+static uint32_t s_acc_cap_us, s_acc_cap_px, s_acc_cap_inv, s_acc_cap_areas;
 #endif
 
 static esp_err_t init(lv_obj_t *canvas)
@@ -102,11 +132,20 @@ static esp_err_t init(lv_obj_t *canvas)
         .glow = false,
         .stripes = 1,
 #endif
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+        .spectrum = true,
+#endif
     };
     esp_err_t err = obk_home_init((int)buf->header.w, (int)buf->header.h, &cfg);
     if (err != ESP_OK) {
         return err;
     }
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    err = obk_home_caption_init((int)buf->header.w, (int)buf->header.h);
+    if (err != ESP_OK) {
+        return err;
+    }
+#endif
     s_canvas = canvas;
     return ESP_OK;
 }
@@ -127,6 +166,13 @@ static void activate(void)
     s_drawn = false;
     restart_intro();
     obk_home_rot_set(s_rot, CLOCK_START_S, 0.0f);
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+    s_spec = s_spec_t = 0.0f;
+    s_spec_lv = (obk_home_spec_t){ 0 };
+#endif
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    obk_home_caption_activate();
+#endif
 }
 
 static float voice_level(const ui_render_ctx_t *ctx)
@@ -171,6 +217,9 @@ static void render(const ui_render_ctx_t *ctx)
             s_hold_us = ctx->now_us;
         }
         if (s_drawn) {
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+            obk_home_caption_hide(ctx->canvas);
+#endif
             return;
         }
     } else if (s_hold_us != 0) {
@@ -206,15 +255,63 @@ static void render(const ui_render_ctx_t *ctx)
     };
     memcpy(f.rot, s_rot, sizeof s_rot);
 
+    const bool live = !ctx->stopped && !ctx->frozen;
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    const bool caption_up = obk_home_caption_up();
+#else
+    const bool caption_up = false;
+#endif
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+    const bool listening = live && ctx->behaviour == UI_BEHAVIOUR_LISTENING && !caption_up;
+    s_spec += listening ? dt / SPEC_IN_S : -dt / SPEC_OUT_S;
+    s_spec = s_spec < 0.0f ? 0.0f : s_spec > 1.0f ? 1.0f : s_spec;
+    if (listening) {
+        /* The microphone's levels. Once listening ends ctx carries the other
+         * channel's (the agent's, still silent as it starts), so the last
+         * ones are held: the ring fades out as it was, not collapsing. */
+        s_spec_lv.low = ctx->band_low;
+        s_spec_lv.mid = ctx->band_mid;
+        s_spec_lv.high = ctx->band_high;
+        s_spec_lv.v = voice_level(ctx);
+    }
+    if (s_spec > 0.0f) {
+        s_spec_t += dt;
+        s_spec_rot += SPEC_TURN * dt;
+        s_spec_rot = s_spec_rot >= 6.2831853f ? s_spec_rot - 6.2831853f : s_spec_rot;
+        f.spec = s_spec_lv;
+        f.spec.gain = s_spec * s_spec * (3.0f - 2.0f * s_spec);
+        f.spec.t = s_spec_t;
+        f.spec.rot = s_spec_rot;
+    } else {
+        s_spec_t = 0.0f;
+    }
+    const bool spec_up = s_spec > 0.0f;
+#else
+    const bool spec_up = false;
+#endif
+    (void)caption_up;
+    (void)spec_up;
+    (void)live;
+
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    obk_home_caption_before(ctx->canvas, ctx->now_us, dt,
+                            live && ctx->behaviour != UI_BEHAVIOUR_LISTENING && !spec_up);
+#endif
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
     const int64_t t_start = esp_timer_get_time();
 #endif
     obk_home_draw(ctx->canvas, &f);
+#if CONFIG_OPENBOT_HOME_PHASE_TIMING
+    const int64_t t_drawn = esp_timer_get_time();
+#endif
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    obk_home_caption_after(ctx->canvas);
+#endif
     s_drawn = true;
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
     obk_home_stats_t st;
     obk_home_last_stats(&st);
-    s_acc_total += (uint32_t)(esp_timer_get_time() - t_start);
+    s_acc_total += (uint32_t)(t_drawn - t_start);
     s_acc_field += st.field_us;
     s_acc_glow += st.glow_us;
     s_acc_dots += st.dots_us;
@@ -226,21 +323,51 @@ static void render(const ui_render_ctx_t *ctx)
     s_acc_erase += st.erase_us;
     s_acc_blend += st.blend_us;
     s_acc_erase_px += st.erase_px;
+    s_acc_spec_n += st.spec_n;
+    s_acc_spec_build += st.spec_build_us;
+    s_acc_spec_us += st.spec_us;
+    s_acc_spec_px += st.spec_px;
+    s_acc_spec_erase_px += st.spec_erase_px;
+    s_acc_spec_inv += st.spec_inv_px;
+    s_acc_spec_areas += st.spec_areas;
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    obk_home_caption_stats_t cs;
+    obk_home_caption_last_stats(&cs);
+    s_acc_cap_us += cs.us;
+    s_acc_cap_px += cs.px;
+    s_acc_cap_inv += cs.inv_px;
+    s_acc_cap_areas += cs.areas;
+#endif
     if (++s_acc_n >= 60) {
         /* New fields go on the end: what parses the older line still does.
-         * build, erase and blend split dots. */
+         * build, erase and blend split dots. The spectrum ring's share of
+         * dots (spec: sprites, list us, erase + draw us, px drawn, px put
+         * back, px and areas it added to the invalidation) and the caption's
+         * (cap: us outside total, px blended and put back, px and areas
+         * invalidated) follow, averaged like the rest; areas to 2 places. */
         ESP_LOGI("face_obk_home",
                  "EVT obkhome phase field=%u glow=%u dots=%u total=%u glow_px=%u dot_px=%u inv_px=%u areas=%u "
-                 "e=%.2f/%.2f build=%u erase=%u blend=%u erase_px=%u",
+                 "e=%.2f/%.2f build=%u erase=%u blend=%u erase_px=%u "
+                 "spec_n=%u spec_build=%u spec_us=%u spec_px=%u spec_erase_px=%u spec_inv_px=%u spec_areas=%.2f "
+                 "cap_us=%u cap_px=%u cap_inv_px=%u cap_areas=%.2f",
                  (unsigned)(s_acc_field / s_acc_n), (unsigned)(s_acc_glow / s_acc_n),
                  (unsigned)(s_acc_dots / s_acc_n), (unsigned)(s_acc_total / s_acc_n),
                  (unsigned)(s_acc_glow_px / s_acc_n), (unsigned)(s_acc_dot_px / s_acc_n),
                  (unsigned)(s_acc_inv_px / s_acc_n), (unsigned)(s_acc_areas / s_acc_n), (double)s_e_ring,
                  (double)s_e_glow, (unsigned)(s_acc_build / s_acc_n), (unsigned)(s_acc_erase / s_acc_n),
-                 (unsigned)(s_acc_blend / s_acc_n), (unsigned)(s_acc_erase_px / s_acc_n));
+                 (unsigned)(s_acc_blend / s_acc_n), (unsigned)(s_acc_erase_px / s_acc_n),
+                 (unsigned)(s_acc_spec_n / s_acc_n), (unsigned)(s_acc_spec_build / s_acc_n),
+                 (unsigned)(s_acc_spec_us / s_acc_n), (unsigned)(s_acc_spec_px / s_acc_n),
+                 (unsigned)(s_acc_spec_erase_px / s_acc_n), (unsigned)(s_acc_spec_inv / s_acc_n),
+                 (double)s_acc_spec_areas / s_acc_n, (unsigned)(s_acc_cap_us / s_acc_n),
+                 (unsigned)(s_acc_cap_px / s_acc_n), (unsigned)(s_acc_cap_inv / s_acc_n),
+                 (double)s_acc_cap_areas / s_acc_n);
         s_acc_field = s_acc_glow = s_acc_dots = s_acc_total = 0;
         s_acc_glow_px = s_acc_dot_px = s_acc_inv_px = s_acc_areas = s_acc_n = 0;
         s_acc_build = s_acc_erase = s_acc_blend = s_acc_erase_px = 0;
+        s_acc_spec_n = s_acc_spec_build = s_acc_spec_us = s_acc_spec_px = s_acc_spec_erase_px = 0;
+        s_acc_spec_inv = s_acc_spec_areas = 0;
+        s_acc_cap_us = s_acc_cap_px = s_acc_cap_inv = s_acc_cap_areas = 0;
     }
 #endif
 }

@@ -1,10 +1,12 @@
 /* Host fake of the LVGL canvas: an RGB565 buffer that records invalidations. */
 #include <stdlib.h>
+#include <string.h>
 
 #include "lvgl.h"
 
 struct lv_obj_t {
     lv_draw_buf_t buf;
+    uint32_t flags;
 };
 
 static int s_invalidations;
@@ -70,4 +72,82 @@ void lvgl_fake_reset_invalidations(void)
 lv_area_t lvgl_fake_union(void)
 {
     return s_union;
+}
+
+bool lv_obj_has_flag(const lv_obj_t *obj, uint32_t f)
+{
+    return (obj->flags & f) != 0;
+}
+
+void lv_obj_add_flag(lv_obj_t *obj, uint32_t f)
+{
+    obj->flags |= f;
+}
+
+void lv_obj_remove_flag(lv_obj_t *obj, uint32_t f)
+{
+    obj->flags &= ~f;
+}
+
+/* LVGL 9.5's lv_font_fmt_txt.c, for the one cmap and kern format the
+ * firmware's converted fonts use: the same glyph ids, kerning and rounding. */
+static uint32_t fmt_txt_gid(const lv_font_fmt_txt_dsc_t *fd, uint32_t letter)
+{
+    for (uint16_t i = 0; i < fd->cmap_num; i++) {
+        const lv_font_fmt_txt_cmap_t *c = &fd->cmaps[i];
+        if (c->type == LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY && letter >= c->range_start &&
+            letter - c->range_start < c->range_length) {
+            return c->glyph_id_start + (letter - c->range_start);
+        }
+    }
+    return 0;
+}
+
+bool lv_font_get_glyph_dsc_fmt_txt(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t next)
+{
+    const lv_font_fmt_txt_dsc_t *fd = font->dsc;
+    const uint32_t gid = fmt_txt_gid(fd, letter == '\t' ? ' ' : letter);
+    if (!gid) {
+        return false;
+    }
+    int8_t kv = 0;
+    const uint32_t gn = fd->kern_dsc != NULL ? fmt_txt_gid(fd, next) : 0;
+    if (gn && fd->kern_classes == 1) {
+        const lv_font_fmt_txt_kern_classes_t *k = fd->kern_dsc;
+        const uint8_t l = k->left_class_mapping[gid], r = k->right_class_mapping[gn];
+        if (l > 0 && r > 0) {
+            kv = k->class_pair_values[(l - 1) * k->right_class_cnt + (r - 1)];
+        }
+    }
+    const lv_font_fmt_txt_glyph_dsc_t *g = &fd->glyph_dsc[gid];
+    uint32_t adv = g->adv_w + (uint32_t)(((int32_t)kv * fd->kern_scale) >> 4);
+    dsc->adv_w = (uint16_t)((adv + 8) >> 4);
+    dsc->box_w = g->box_w;
+    dsc->box_h = g->box_h;
+    dsc->ofs_x = g->ofs_x;
+    dsc->ofs_y = g->ofs_y;
+    dsc->stride = 0;
+    dsc->format = (uint8_t)fd->bpp;
+    dsc->is_placeholder = 0;
+    dsc->gid.index = gid;
+    return true;
+}
+
+const void *lv_font_get_bitmap_fmt_txt(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf)
+{
+    (void)dsc;
+    (void)buf;
+    return NULL;
+}
+
+bool lv_font_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t next)
+{
+    memset(dsc, 0, sizeof *dsc);
+    for (const lv_font_t *f = font; f != NULL; f = f->fallback) {
+        if (f->get_glyph_dsc(f, dsc, letter, next)) {
+            dsc->resolved_font = f;
+            return true;
+        }
+    }
+    return false;
 }
