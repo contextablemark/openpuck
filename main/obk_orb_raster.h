@@ -2,15 +2,20 @@
  * Rasterise the OpenBot orb field into an RGB565 LVGL canvas.
  *
  * MEMORY RULES
- *   - Dot-coverage mask: diameter^2 bytes (about 217 kB), the span table, the
- *     mask-alpha, sheen and rim LUTs, and the 1-D bloom LUT. All of them are
- *     allocated with heap_caps_malloc(..., MALLOC_CAP_SPIRAM), never internal RAM.
+ *   - Dot mask: diameter^2 bytes (about 217 kB), the span table, the
+ *     mask-alpha, sheen and rim LUTs, the 1-D bloom LUT and the per-frame
+ *     contrasted field (lowres^2 x 3 floats). All of them are allocated with
+ *     heap_caps_malloc(..., MALLOC_CAP_SPIRAM), never internal RAM.
  *   - Static .bss stays at or below 256 B.
  *
  * PIXELS
- *   RGB565 packed (r<<11)|(g<<5)|b, the same layout orb_raster.c writes. Per
- *   frame only each row's span is touched; pixels outside the disc are never
- *   read or written.
+ *   RGB565 packed (r<<11)|(g<<5)|b, the same layout orb_raster.c writes. A
+ *   frame touches only the glass: a pixel whose centre lies outside the
+ *   inscribed circle (radius min(w, h) / 2) is never read, written or
+ *   invalidated by compose or draw (clear blanks the whole canvas). On the
+ *   glass a frame touches each row's span of the disc and its bloom; while the
+ *   radius, glow and palette hold still, bloom pixels are read and only those
+ *   that differ (painted over by someone else) are rewritten.
  */
 #pragma once
 
@@ -32,7 +37,8 @@ void obk_raster_set_palette(const obk_palette_t *pal);
 
 /*
  * Pure, no LVGL: draw the centred disc into a w x h RGB565 buffer (stride_px
- * pixels per row) and record the band extents that changed.
+ * pixels per row) and record the band extents that changed. Pixels off the
+ * glass are left as they are.
  */
 void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
                         const obk_field_t *f, const obk_ai_preset_t *p,

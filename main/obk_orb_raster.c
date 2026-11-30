@@ -42,11 +42,22 @@
  * WHERE THE TIME GOES
  *
  * A frame touches the disc (~170 k px at D = 466) plus the bloom annulus, and
- * nothing else. The previous frame's extent is remembered, and a frame covers
- * max(this, previous) so a shrinking disc never leaves a ring behind. Rows
- * outside that are not read or written, and LVGL is handed one area per
- * 16-row band rather than the panel. Inside the disc, disc_row() keeps the
- * per-pixel loop to about 90 Xtensa instructions (esp32s3 gcc -O2); see there.
+ * nothing else -- and only where they are on the GLASS. The panel's active area
+ * is the inscribed circle (radius min(w, h) / 2), so a pixel whose centre lies
+ * outside it is never composed, written or invalidated: at full scale the disc
+ * IS the glass and no bloom pixel is drawn at all. The previous frame's extent
+ * is remembered, and a frame covers max(this, previous) so a shrinking disc
+ * never leaves a ring behind. Rows outside that are not read or written, and
+ * LVGL is handed one area per 16-row band, each no wider than what that band
+ * actually changed.
+ *
+ * The contrasted field is built once per frame (contrast is affine, so it
+ * commutes with the bilinear upsample) and each row only interpolates the
+ * columns its span reads. Inside the disc, disc_row() walks whole field cells
+ * and splits each into two short loops; see there. When the radius, glow and
+ * palette are all unchanged since the last frame, the bloom's pixels are
+ * checked rather than rewritten (bloom_fix): only those that differ -- because
+ * something else painted the shared canvas -- are written and invalidated.
  */
 
 #include "obk_orb_raster.h"
@@ -90,7 +101,7 @@ typedef struct {
     float rim;           /* max(0.06 D, 1.5), element px */
     float reach;         /* bloom box past the disc: 0.12 D, screen px */
 
-    uint8_t *mask;       /* dot coverage, mask_w^2, 255 = on a dot */
+    uint8_t *mask;       /* dot knock-out, 255 - coverage, mask_w^2: 0 = on a dot */
     uint16_t *mask_a;    /* radial mask alpha, Q8 */
     int mask_a_len;
     uint8_t *ring, *top, *bot; /* rim alphas, Q8, by squared radius */
@@ -103,13 +114,22 @@ typedef struct {
     span_t *span;        /* per row offset from the centre, rebuilt per frame */
     int span_cap;
     int16_t *rowbuf;     /* one upsampled-in-y field row, Q8 after contrast */
+    float *cf;           /* this frame's contrasted field, n x n x 3, in row-buffer units */
     int16_t *band_x0, *band_x1;
     int band_cap;
 
-    /* What the last compose did. */
+    /* What the last compose did. y_lo .. y_hi are the rows it changed. */
     float prev_ext;
     int y_lo, y_hi, band_first, band_count;
     uint32_t px, bands;
+
+    /* What the bloom on the canvas was last drawn with (bloom_ok = it was). */
+    int bloom_ok;
+    float prev_rad;
+    int32_t prev_g256;
+    uint32_t prev_rgb;
+    const uint16_t *prev_buf;
+    int32_t prev_stride, prev_w, prev_h;
 } raster_t;
 
 static raster_t *s_r;
@@ -190,7 +210,8 @@ static float bloom_profile(float rho, float d)
  * The ::after dot pattern: dots of radius `rad` centred in each `pitch` cell
  * from the element's origin (background-position 0 0), anti-aliased over one
  * pixel. A pixel near a cell edge can be reached by a neighbour's dot, so the
- * 3 x 3 neighbourhood is summed.
+ * 3 x 3 neighbourhood is summed. Stored as the knock-out, 255 - coverage,
+ * which is what compose wants (see dots_light).
  */
 static void build_mask(uint8_t *m, int w, float pitch, float rad)
 {
@@ -215,7 +236,8 @@ static void build_mask(uint8_t *m, int w, float pitch, float rad)
                     }
                 }
             }
-            m[(size_t)y * (size_t)w + (size_t)x] = (uint8_t)(fminf(cov, 1.0f) * 255.0f + 0.5f);
+            m[(size_t)y * (size_t)w + (size_t)x] =
+                (uint8_t)(255 - (int)(fminf(cov, 1.0f) * 255.0f + 0.5f));
         }
     }
 }
@@ -263,7 +285,8 @@ esp_err_t obk_raster_init(int diameter, int lowres, int dot_pitch_q8)
     const size_t o_bl565 = align8(o_bl + (size_t)bloom_len * sizeof(uint16_t));
     const size_t o_span = align8(o_bl565 + (size_t)bloom_len * sizeof(uint16_t));
     const size_t o_row = align8(o_span + (size_t)span_cap * sizeof(span_t));
-    const size_t o_bx0 = align8(o_row + (size_t)lowres * 3 * sizeof(int16_t));
+    const size_t o_cf = align8(o_row + (size_t)lowres * 3 * sizeof(int16_t));
+    const size_t o_bx0 = align8(o_cf + (size_t)lowres * (size_t)lowres * 3 * sizeof(float));
     const size_t o_bx1 = align8(o_bx0 + (size_t)band_cap * sizeof(int16_t));
     const size_t total = o_bx1 + (size_t)band_cap * sizeof(int16_t);
 
@@ -298,6 +321,7 @@ esp_err_t obk_raster_init(int diameter, int lowres, int dot_pitch_q8)
     r->span = (span_t *)(pool + o_span);
     r->span_cap = span_cap;
     r->rowbuf = (int16_t *)(pool + o_row);
+    r->cf = (float *)(pool + o_cf);
     r->band_x0 = (int16_t *)(pool + o_bx0);
     r->band_x1 = (int16_t *)(pool + o_bx1);
     r->band_cap = band_cap;
@@ -374,6 +398,15 @@ void obk_raster_set_palette(const obk_palette_t *pal)
     }
 }
 
+/* Out of line, with the arguments left whole: the per-pixel loops (see
+ * mesh_mask) and the per-run helpers each get a register window of their own
+ * instead of sharing compose's, and a call passes a handful of pointers. */
+#if defined(__GNUC__) && !defined(__clang__)
+#define OUT_OF_LINE __attribute__((noipa))
+#else
+#define OUT_OF_LINE __attribute__((noinline))
+#endif
+
 /* Per-frame values the disc loop reads, in element space. */
 typedef struct {
     int32_t dex;            /* element px per screen px, Q16 */
@@ -401,8 +434,8 @@ typedef struct {
 } light_t;
 
 /* The light at element x (Q16, relative to the centre) on one row. */
-static inline light_t light_at(const raster_t *r, const frame_t *fr, const row_terms_t *rt,
-                               int32_t exq)
+static OUT_OF_LINE light_t light_at(const raster_t *r, const frame_t *fr,
+                                    const row_terms_t *rt, int32_t exq)
 {
     const int32_t ex4 = exq >> 12;
     const int32_t ex2 = ex4 * ex4;
@@ -442,27 +475,6 @@ static inline light_t light_at(const raster_t *r, const frame_t *fr, const row_t
         .t = (((255 * as * m) >> 8) + add) << 7,
     };
     return l;
-}
-
-/* One channel: mesh m, dotted overlay v (see the ov LUT), then mask alpha and
- * light. u is the contrasted mesh, unclamped, in 1/256ths of a level; keep is
- * the dot knock-out, 256 between dots and 0 on one. */
-static inline int32_t channel(int32_t u, int32_t keep, light_t l, const int16_t *ov)
-{
-    const int32_t m = clamp_i(u >> 8, 0, 255);
-    const int32_t v = ov[2 * m] + ((ov[2 * m + 1] * keep) >> 8);
-    return (m * l.a + v * l.b + l.t) >> 15;
-}
-
-/* One pixel, packed RGB565. */
-static inline uint16_t shade(int32_t ur, int32_t ug, int32_t ub, int32_t cov, light_t l,
-                             const int16_t *ov)
-{
-    const int32_t keep = 256 - cov - (cov >> 7);
-    const int32_t cr = channel(ur, keep, l, ov);
-    const int32_t cg = channel(ug, keep, l, ov);
-    const int32_t cb = channel(ub, keep, l, ov);
-    return (uint16_t)(((cr >> 3) << 11) | ((cg >> 2) << 5) | (cb >> 3));
 }
 
 /* The mesh across one field cell: value and per-pixel step in 1/256ths of a
@@ -507,8 +519,235 @@ static inline mesh_t field_cell(const int16_t *rb, int32_t fxq, int32_t fmax, in
     return ms;
 }
 
-/* Pixels between exact light evaluations in a row's interior. */
-#define LIGHT_STEP 8
+/* Longest light segment, in pixels. A segment is normally one whole field
+ * cell (~8 px at D = 466); a longer cell is split. */
+#define LIGHT_MAX 10
+
+/* Bytes per pixel in a run's scratch: the mesh m for each of r, g, b, then
+ * the dot knock-out (see mesh_mask). */
+#define MV_STRIDE 4
+
+/* A level 128 below the mesh's: v - 128 clamped to -128..127 is one CLAMPS on
+ * the esp32s3, against a MIN and a MAX that each hold a constant register. */
+#define MESH_BIAS (128 << 8)
+
+static inline int32_t clamp_s8(int32_t v)
+{
+#if defined(__XTENSA__) && defined(__GNUC__)
+    int32_t o;
+    __asm__("clamps %0, %1, 7" : "=r"(o) : "r"(v));
+    return o;
+#else
+    return v < -128 ? -128 : (v > 127 ? 127 : v);
+#endif
+}
+
+/* One run: everything its pixel loops read, kept in memory so that a call
+ * passes one pointer and the row walk rewrites only what changed. */
+typedef struct {
+    int32_t r, g, b;         /* the mesh at the run's first pixel, 1/256 level */
+    int32_t dr, dg, db;      /* and its step per pixel */
+    int32_t mx, dex;         /* mask x there (Q16) and its step */
+    const uint8_t *mrow;     /* this row of the knock-out mask */
+    const int16_t *ov;       /* the overlay LUT */
+    light_t l, st;           /* the light there, and its step */
+} run_t;
+
+/*
+ * THE PIXEL LOOPS. One loop doing everything for a pixel holds ~16 live values
+ * -- three mesh channels and their steps, the mask walk, the overlay LUT, the
+ * light and its steps, the pointers -- against the 14 registers an Xtensa
+ * window gives it, and spilled ~19 loads and stores per pixel. So a run is two
+ * loops, each out of line and reading its inputs from the run_t only when it
+ * starts: mesh_mask walks the mesh and the mask (11 live values) into a
+ * scratch of 4 bytes a pixel, and dots_light dots, lights and packs it (7, with
+ * the light's a and b in one register). At esp32s3 gcc 14 -O2 that is 23 + 50
+ * instructions a pixel with one spill, against 90 with 20 for the single loop.
+ *
+ * They are also compiled without the pre-allocation instruction scheduler
+ * where GCC allows it: that pass hoists all three channels' loads to the top of
+ * the loop and alone puts 5 spills back into dots_light.
+ */
+#if defined(__GNUC__) && !defined(__clang__)
+#define PIXEL_LOOP __attribute__((noipa, optimize("no-schedule-insns")))
+#else
+#define PIXEL_LOOP OUT_OF_LINE
+#endif
+
+/* The mesh m = clamp(u) per channel and the dot knock-out under each of k
+ * pixels of one field cell (no mask wrap inside them), into the scratch p. */
+static PIXEL_LOOP void mesh_mask(uint8_t *p, int32_t k, const run_t *rc)
+{
+    const uint8_t *mrow = rc->mrow;
+    const int32_t dex = rc->dex;
+    const int32_t dr = rc->dr, dg = rc->dg, db = rc->db;
+    int32_t ur = rc->r - MESH_BIAS, ug = rc->g - MESH_BIAS, ub = rc->b - MESH_BIAS;
+    int32_t mx = rc->mx;
+    for (int32_t j = 0; j < k; j++) {
+        /* m - 128 is in -128..127 and its low byte is m's. */
+        p[0] = (uint8_t)(clamp_s8(ur >> 8) - 128);
+        p[1] = (uint8_t)(clamp_s8(ug >> 8) - 128);
+        p[2] = (uint8_t)(clamp_s8(ub >> 8) - 128);
+        p[3] = mrow[mx >> 16];
+        mx += dex;
+        ur += dr;
+        ug += dg;
+        ub += db;
+        p += MV_STRIDE;
+    }
+}
+
+/*
+ * Then, for the same k pixels, per channel the dotted overlay
+ *   v = overlay(m, 0) + keep * (overlay(m, s) - overlay(m, 0))
+ * (see the ov LUT) and the lit value
+ *   out = (m * a + v * b + t) >> 15,
+ * where a and b split the light's multiplier by the mask alpha and t is its
+ * additive white (see light_at), stepped by st; packed to RGB565.
+ *
+ * a and b (Q15, 0..32768) ride in one register as 16-bit lanes, and so do
+ * their steps: every stepped value lies between a segment's two endpoints, so
+ * a lane never leaves 0..65535 and the packed sum decodes exactly. That frees
+ * registers this loop would otherwise spill, and the low lane feeds a 16-bit
+ * multiply (MUL16U) as it stands.
+ */
+static PIXEL_LOOP void dots_light(uint16_t *o, const uint8_t *p, int32_t k, const run_t *rc)
+{
+    const int16_t *ov = rc->ov;
+    uint32_t ab = (uint32_t)rc->l.a + ((uint32_t)rc->l.b << 16);
+    const uint32_t sab = (uint32_t)rc->st.a + ((uint32_t)rc->st.b << 16);
+    int32_t t = rc->l.t;
+    const int32_t stt = rc->st.t;
+    for (int32_t j = 0; j < k; j++) {
+        /* 256 between dots, 0 on one: with the knock-out kn = 255 - coverage,
+         * 256 - coverage - (coverage >> 7) is kn + (kn >> 7). */
+        const int32_t kn = p[3];
+        const int32_t keep = kn + (kn >> 7);
+        const uint16_t a = (uint16_t)ab;
+        const int32_t b = (int32_t)(ab >> 16);
+        const uint16_t mr = p[0], mg = p[1], mb = p[2];
+        const int32_t vr = ov[2 * mr] + ((ov[2 * mr + 1] * keep) >> 8);
+        const int32_t cr = (int32_t)((uint32_t)mr * a) + vr * b + t;
+        const int32_t vg = ov[2 * mg] + ((ov[2 * mg + 1] * keep) >> 8);
+        const int32_t cg = (int32_t)((uint32_t)mg * a) + vg * b + t;
+        const int32_t vb = ov[2 * mb] + ((ov[2 * mb + 1] * keep) >> 8);
+        const int32_t cb = (int32_t)((uint32_t)mb * a) + vb * b + t;
+        o[j] = (uint16_t)(((cr >> 18) << 11) | ((cg >> 17) << 5) | (cb >> 18));
+        ab += sab;
+        t += stt;
+        p += MV_STRIDE;
+    }
+}
+
+/* A row walk's state between runs. */
+typedef struct {
+    run_t rc;                    /* what the pixel loops read, at the walk's pixel */
+    int32_t exq, fxq, mxq;       /* element x, field x and mask x there, Q16 */
+    int32_t cell_left;           /* pixels to the end of the field cell */
+    int32_t wrap_left;           /* pixels before the mask x wraps (see steps_until) */
+    const int16_t *rb;           /* this row's field, upsampled in y */
+    const raster_t *r;
+    const frame_t *fr;
+    row_terms_t rt;
+    uint8_t mv[LIGHT_MAX * MV_STRIDE];   /* the pixel loops' scratch */
+} walk_t;
+
+/* Start the field cell at w->fxq. */
+static inline void walk_cell(walk_t *w)
+{
+    const frame_t *fr = w->fr;
+    const mesh_t ms = field_cell(w->rb, w->fxq, fr->fmax, fr->dfx, fr->inv_dfx, w->r->n);
+    w->rc.r = ms.r;
+    w->rc.g = ms.g;
+    w->rc.b = ms.b;
+    w->rc.dr = ms.dr;
+    w->rc.dg = ms.dg;
+    w->rc.db = ms.db;
+    w->cell_left = ms.left;
+}
+
+/* Step the walk past k pixels whose light has been handled (exq is the
+ * caller's): field, mask and mesh. */
+static inline void walk_step(walk_t *w, int32_t k)
+{
+    const frame_t *fr = w->fr;
+    w->fxq += k * fr->dfx;
+    w->mxq += k * fr->dex;
+    w->wrap_left -= k;
+    if (w->wrap_left <= 0) {
+        while (w->mxq >= fr->mwq) {
+            w->mxq -= fr->mwq;
+        }
+        w->wrap_left = steps_until(w->mxq, fr->mwq, fr->inv_dex);
+    }
+    w->cell_left -= k;
+    if (w->cell_left <= 0) {
+        walk_cell(w);
+    } else {
+        w->rc.r += k * w->rc.dr;
+        w->rc.g += k * w->rc.dg;
+        w->rc.b += k * w->rc.db;
+    }
+}
+
+/* The longest run from x that stays inside x..x_end, the field cell and the
+ * mask period. */
+static inline int32_t walk_run(const walk_t *w, int32_t x, int32_t x_end)
+{
+    int32_t run = x_end - x + 1;
+    if (w->cell_left < run) {
+        run = w->cell_left;
+    }
+    if (w->wrap_left < run) {
+        run = w->wrap_left;
+    }
+    return run < LIGHT_MAX ? run : LIGHT_MAX;
+}
+
+/* The interior, x..x_end: the light at each run's two ends, stepped between. */
+static OUT_OF_LINE void walk_inner(walk_t *w, uint16_t *out, int32_t x, int32_t x_end)
+{
+    const raster_t *r = w->r;
+    const frame_t *fr = w->fr;
+    light_t l = light_at(r, fr, &w->rt, w->exq);
+    while (x <= x_end) {
+        const int32_t run = walk_run(w, x, x_end);
+        const int32_t exq_end = w->exq + run * fr->dex;
+        const light_t nx = light_at(r, fr, &w->rt, exq_end);
+        w->rc.l = l;
+        /* Truncating division, so the stepped value never passes `nx`. */
+        w->rc.st.a = (nx.a - l.a) / run;
+        w->rc.st.b = (nx.b - l.b) / run;
+        w->rc.st.t = (nx.t - l.t) / run;
+        w->rc.mx = w->mxq;
+        mesh_mask(w->mv, run, &w->rc);
+        dots_light(&out[x], w->mv, run, &w->rc);
+        l = nx;
+        w->exq = exq_end;
+        x += run;
+        walk_step(w, run);
+    }
+}
+
+/* The rim's ring zone, x..x_end: the light at every pixel. */
+static OUT_OF_LINE void walk_ring(walk_t *w, uint16_t *out, int32_t x, int32_t x_end)
+{
+    const raster_t *r = w->r;
+    const frame_t *fr = w->fr;
+    w->rc.st.a = w->rc.st.b = w->rc.st.t = 0;
+    while (x <= x_end) {
+        const int32_t run = walk_run(w, x, x_end);
+        w->rc.mx = w->mxq;
+        mesh_mask(w->mv, run, &w->rc);
+        for (int32_t j = 0; j < run; j++) {
+            w->rc.l = light_at(r, fr, &w->rt, w->exq);
+            dots_light(&out[x + j], &w->mv[j * MV_STRIDE], 1, &w->rc);
+            w->exq += fr->dex;
+        }
+        x += run;
+        walk_step(w, run);
+    }
+}
 
 /*
  * One row of the disc, columns x0..x1.
@@ -519,153 +758,112 @@ static inline mesh_t field_cell(const int16_t *rb, int32_t fxq, int32_t fmax, in
  *   - the mesh is a bilinear upsample, so within one field cell (~8 px) it is
  *     exactly linear in x: one add per channel, re-derived at each cell edge;
  *   - the light (mask alpha, sheen, the rim's two shadows) varies over tens of
- *     pixels, so it is evaluated every LIGHT_STEP pixels and stepped between.
+ *     pixels, so it is evaluated at each cell edge and stepped between.
  * The one sharp light term is the rim's 1 px ring, so columns outside
  * xm0..xm1 -- where the ring lives -- evaluate light at every pixel.
  *
  * Against evaluating everything per pixel, the result differs by at most one
- * RGB565 step, on ~4% of pixels.
+ * RGB565 step, on ~5-8% of pixels (and so did the 8-px segments before it).
  *
- * The row is walked in RUNS that end wherever a field cell, a light segment
- * or (on the tiled mask) a mask period ends, so the per-pixel loop has no
- * branches of its own.
+ * The row is walked in RUNS of one field cell each, cut where the interior
+ * starts and ends, at LIGHT_MAX and (on the tiled mask) where the mask period
+ * ends -- so a light segment and a mesh cell end together, and a run averages
+ * ~8 px at D = 466: ring zone, interior, ring zone.
  */
-static void disc_row(const raster_t *r, const frame_t *fr, uint16_t *out, int32_t x0, int32_t x1,
-                     int32_t xm0, int32_t xm1, float dy, float cx, const obk_field_t *f)
+static OUT_OF_LINE void disc_row(const raster_t *r, const frame_t *fr, uint16_t *out,
+                                 int32_t x0, int32_t x1, int32_t xm0, int32_t xm1, float dy,
+                                 float cx)
 {
     const int n = r->n;
     const float half = r->half;
     const float ey = dy * fr->inv_k;       /* element y, relative to centre */
     const float ey_abs = ey + half;
+    const float ex0 = ((float)x0 + 0.5f - cx) * fr->inv_k;   /* element x, rel. */
 
-    /* The field, interpolated in y and put through contrast for this row. */
+    walk_t w;
+    w.r = r;
+    w.fr = fr;
+    w.fxq = (int32_t)lrintf(((ex0 + half) * fr->nd - 0.5f) * 65536.0f);
+
+    /*
+     * The contrasted field, interpolated in y for this row -- only over the
+     * columns the row reads. field_cell reads column i and i + 1 at a cell's
+     * start i, or the edge column off the field; fxq only grows along the row,
+     * and the walk's last step starts one more cell at x1 + 1 (never drawn,
+     * but read), so the columns run to there.
+     *
+     * In float, deliberately: on the esp32s3 FPU this is 9 instructions an
+     * entry against 16 for an int16 fixed-point lerp, and it truncates to the
+     * row buffer exactly where lerp-then-contrast does (an int16 lerp differs
+     * on ~1.3% of entries, which the dots' 2C contrast can make a 2-step pixel).
+     */
     float fy = clamp_f(ey_abs * fr->nd - 0.5f, 0.0f, (float)(n - 1));
     int j0 = (int)fy;
     if (j0 > n - 2) {
         j0 = n - 2;
     }
     const float wy = fy - (float)j0;
-    const float *r0 = &f->rgb[(size_t)j0 * (size_t)n * 3];
-    const float *r1 = r0 + (size_t)n * 3;
-    const float cq = r->contrast * 256.0f;
-    for (int i = 0; i < n * 3; i++) {
-        float v = r0[i] + (r1[i] - r0[i]) * wy;
-        r->rowbuf[i] = (int16_t)clamp_f((v - 0.5f) * cq + 128.0f, -32000.0f, 32000.0f);
+    const int32_t fx_first = w.fxq;
+    const int32_t fx_last = fx_first + (x1 - x0 + 1) * fr->dfx;
+    const int32_t c_lo = fx_first < 0 ? 0 : ((fx_first >> 16) < n - 1 ? (fx_first >> 16) : n - 1);
+    const int32_t c_hi = fx_last < 0 ? 0 : ((fx_last >> 16) + 1 < n - 1 ? (fx_last >> 16) + 1 : n - 1);
+    {
+        const float *c0 = &r->cf[(size_t)j0 * (size_t)n * 3];
+        const float *c1 = c0 + (size_t)n * 3;
+        int16_t *rbw = r->rowbuf;
+        for (int32_t i = c_lo * 3; i < c_hi * 3 + 3; i++) {
+            rbw[i] = (int16_t)(c0[i] + (c1[i] - c0[i]) * wy);
+        }
     }
-    const int16_t *rb = r->rowbuf;
-    const int16_t *ov = r->ov;
+    w.rb = r->rowbuf;
 
     const float mw = (float)r->mask_w;
     int my = (int)pos_mod(floorf(ey_abs), mw);
     if (my > r->mask_w - 1) {
         my = r->mask_w - 1;
     }
-    const uint8_t *mrow = &r->mask[(size_t)my * (size_t)r->mask_w];
 
-    row_terms_t rt;
     const int32_t ey4 = (int32_t)lrintf(ey * 16.0f);
     const int32_t et4 = (int32_t)lrintf((ey - fr->top_y) * 16.0f);
     const int32_t eb4 = (int32_t)lrintf((ey - fr->bot_y) * 16.0f);
     const int32_t d1y = (int32_t)lrintf((ey - fr->s1y) * 4.0f);
     const int32_t d2y = (int32_t)lrintf((ey - fr->s2y) * 4.0f);
-    rt.ey2 = ey4 * ey4;
-    rt.et2 = et4 * et4;
-    rt.eb2 = eb4 * eb4;
-    rt.d1y2 = d1y * d1y;
-    rt.d2y2 = d2y * d2y;
+    w.rt.ey2 = ey4 * ey4;
+    w.rt.et2 = et4 * et4;
+    w.rt.eb2 = eb4 * eb4;
+    w.rt.d1y2 = d1y * d1y;
+    w.rt.d2y2 = d2y * d2y;
 
-    const float ex0 = ((float)x0 + 0.5f - cx) * fr->inv_k;   /* element x, rel. */
-    const int32_t ex_start = (int32_t)lrintf(ex0 * 65536.0f);
-    const int32_t dex = fr->dex, dfx = fr->dfx, fmax = fr->fmax, mwq = fr->mwq;
-    int32_t fxq = (int32_t)lrintf(((ex0 + half) * fr->nd - 0.5f) * 65536.0f);
-    int32_t mxq = (int32_t)lrintf(pos_mod(ex0 + half, mw) * 65536.0f);
-    if (mxq >= mwq) {
-        mxq -= mwq;
+    w.mxq = (int32_t)lrintf(pos_mod(ex0 + half, mw) * 65536.0f);
+    if (w.mxq >= fr->mwq) {
+        w.mxq -= fr->mwq;
     }
+    w.wrap_left = steps_until(w.mxq, fr->mwq, fr->inv_dex);
+    w.exq = (int32_t)lrintf(ex0 * 65536.0f);
+    w.rc.dex = fr->dex;
+    w.rc.mrow = &r->mask[(size_t)my * (size_t)r->mask_w];
+    w.rc.ov = r->ov;
+    walk_cell(&w);
 
-    mesh_t ms = field_cell(rb, fxq, fmax, dfx, fr->inv_dfx, n);
-    light_t l = { 0, 0, 0 }, st = { 0, 0, 0 }, next = { 0, 0, 0 };
-    int32_t light_left = 0;
-    int have_next = 0;
-
-    int32_t x = x0;
-    while (x <= x1) {
-        if (light_left == 0) {
-            const int32_t exq = ex_start + (x - x0) * dex;
-            if (x >= xm0 && x <= xm1) {
-                l = have_next ? next : light_at(r, fr, &rt, exq);
-                light_left = xm1 - x + 1 < LIGHT_STEP ? xm1 - x + 1 : LIGHT_STEP;
-                next = light_at(r, fr, &rt, exq + light_left * dex);
-                /* Truncating division, so the stepped value never passes
-                 * `next`. Only a row's last segment is short. */
-                if (light_left == LIGHT_STEP) {
-                    st.a = (next.a - l.a) / LIGHT_STEP;
-                    st.b = (next.b - l.b) / LIGHT_STEP;
-                    st.t = (next.t - l.t) / LIGHT_STEP;
-                } else {
-                    st.a = (next.a - l.a) / light_left;
-                    st.b = (next.b - l.b) / light_left;
-                    st.t = (next.t - l.t) / light_left;
-                }
-                have_next = 1;
-            } else {
-                l = light_at(r, fr, &rt, exq);
-                st.a = st.b = st.t = 0;
-                light_left = 1;
-                have_next = 0;
-            }
-        }
-
-        int32_t run = x1 - x + 1;
-        if (light_left < run) {
-            run = light_left;
-        }
-        if (ms.left < run) {
-            run = ms.left;
-        }
-        const int32_t wrap_left = steps_until(mxq, mwq, fr->inv_dex);
-        if (wrap_left < run) {
-            run = wrap_left;
-        }
-
-        int32_t ur = ms.r, ug = ms.g, ub = ms.b;
-        /* a and b are Q15, so both ride in one register as 16-bit lanes; the
-         * stepped lanes stay within their endpoints, so no carry crosses. */
-        uint32_t lab = (uint32_t)l.a + ((uint32_t)l.b << 16);
-        const uint32_t sab = (uint32_t)st.a + ((uint32_t)st.b << 16);
-        int32_t lt = l.t;
-        int32_t mx = mxq;
-        uint16_t *o = &out[x];
-        for (int32_t j = 0; j < run; j++) {
-            o[j] = shade(ur, ug, ub, mrow[mx >> 16],
-                         (light_t){ (int32_t)(lab & 0xFFFF), (int32_t)(lab >> 16), lt }, ov);
-            mx += dex;
-            ur += ms.dr;
-            ug += ms.dg;
-            ub += ms.db;
-            lab += sab;
-            lt += st.t;
-        }
-
-        x += run;
-        light_left -= run;
-        l.a = (int32_t)(lab & 0xFFFF);
-        l.b = (int32_t)(lab >> 16);
-        l.t = lt;
-        mxq = mx;
-        while (mxq >= mwq) {
-            mxq -= mwq;
-        }
-        fxq += run * dfx;
-        ms.left -= run;
-        if (ms.left <= 0) {
-            ms = field_cell(rb, fxq, fmax, dfx, fr->inv_dfx, n);
-        } else {
-            ms.r = ur;
-            ms.g = ug;
-            ms.b = ub;
-        }
+    /* xm0..xm1 lies inside x0..x1 (compose clamps it there), or is empty. */
+    if (xm0 > xm1) {
+        walk_ring(&w, out, x0, x1);
+        return;
     }
+    walk_ring(&w, out, x0, xm0 - 1);
+    walk_inner(&w, out, xm0, xm1);
+    walk_ring(&w, out, xm1 + 1, x1);
+}
+
+/* The bloom LUT index of a pixel; see compose for the axis. */
+static inline int32_t bloom_index(int32_t x, int32_t dy2, int32_t w, int32_t r4, int32_t binv,
+                                  int32_t qcap, int32_t last)
+{
+    const int32_t dx2 = 2 * x + 1 - w;
+    const int32_t q = dx2 * dx2 + dy2 - r4;
+    /* Past qcap the entry is the last (zero) one; capping first keeps the
+     * multiply inside 32 bits. */
+    return q <= 0 ? 0 : (q >= qcap ? last : (q * binv) >> 16);
 }
 
 /* Bloom (or black, past its reach) for columns x0..x1 of one row. */
@@ -674,13 +872,42 @@ static void bloom_run(const raster_t *r, uint16_t *out, int32_t x0, int32_t x1, 
 {
     const int32_t last = r->bloom_len - 1;
     for (int32_t x = x0; x <= x1; x++) {
-        int32_t dx2 = 2 * x + 1 - w;
-        int32_t q = dx2 * dx2 + dy2 - r4;
-        /* Past qcap the entry is the last (zero) one; capping first keeps the
-         * multiply inside 32 bits. */
-        int32_t i = q <= 0 ? 0 : (q >= qcap ? last : (q * binv) >> 16);
-        out[x] = r->bloom565[i];
+        out[x] = r->bloom565[bloom_index(x, dy2, w, r4, binv, qcap, last)];
     }
+}
+
+/*
+ * The same bloom, onto pixels that should already hold it: write only those
+ * that do not, widening *lo..*hi to cover them. Returns how many it wrote.
+ *
+ * The canvas is shared -- the panel, the echo and clock screens hand it back
+ * black, the arc overlays wipe their boxes and blend anti-aliased dots onto
+ * it -- and all of them rely on the orb repainting its extent each frame. A
+ * pixel that still holds this frame's value is already on the glass (whoever
+ * last wrote it invalidated it), so it needs neither a write nor an
+ * invalidation; every other one gets both, which is exactly what a full
+ * repaint would have shown.
+ */
+static uint32_t bloom_fix(const raster_t *r, uint16_t *out, int32_t x0, int32_t x1, int32_t dy2,
+                          int32_t w, int32_t r4, int32_t binv, int32_t qcap,
+                          int32_t *lo, int32_t *hi)
+{
+    const int32_t last = r->bloom_len - 1;
+    uint32_t fixed = 0;
+    for (int32_t x = x0; x <= x1; x++) {
+        const uint16_t c = r->bloom565[bloom_index(x, dy2, w, r4, binv, qcap, last)];
+        if (out[x] != c) {
+            out[x] = c;
+            fixed++;
+            if (x < *lo) {
+                *lo = x;
+            }
+            if (x > *hi) {
+                *hi = x;
+            }
+        }
+    }
+    return fixed;
 }
 
 void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
@@ -688,19 +915,22 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
                         float sheen_phase, float amp)
 {
     raster_t *r = s_r;
-    if (r == NULL || px == NULL || f == NULL || p == NULL || w <= 0 || h <= 0) {
+    if (r == NULL) {
         return;
     }
     r->px = 0;
     r->bands = 0;
     r->band_count = 0;
-    if (f->n != r->n || f->rgb == NULL) {
+    if (px == NULL || f == NULL || p == NULL || w <= 0 || h <= 0 || f->n != r->n ||
+        f->rgb == NULL) {
         return;
     }
 
     const float d = (float)r->d;
     const float half = r->half;
     const float cx = (float)w * 0.5f, cy = (float)h * 0.5f;
+    /* The glass: the panel's inscribed circle. */
+    const float glass = 0.5f * (float)(w < h ? w : h);
     float rad = fminf(half * (p->scale + amp * p->reactivity * 0.12f), (float)w * 0.5f);
     if (rad < 1.0f) {
         rad = 1.0f;
@@ -710,13 +940,31 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
 
     /* This frame's bloom colour per LUT entry: c2 * glow * 0.7 * B. */
     const int32_t g256 = clamp_i((int32_t)lrintf(p->glow * 0.7f * 256.0f), 0, 256);
-    const int32_t br = (int32_t)((s_bloom_rgb >> 16) & 0xFF);
-    const int32_t bg = (int32_t)((s_bloom_rgb >> 8) & 0xFF);
-    const int32_t bb = (int32_t)(s_bloom_rgb & 0xFF);
-    for (int i = 0; i < r->bloom_len; i++) {
-        int32_t k = (int32_t)r->bloom[i] * g256;   /* Q20 alpha */
-        int32_t cr = (br * k) >> 20, cg = (bg * k) >> 20, cb = (bb * k) >> 20;
-        r->bloom565[i] = (uint16_t)(((cr >> 3) << 11) | ((cg >> 2) << 5) | (cb >> 3));
+    const uint32_t rgb = s_bloom_rgb;
+    /* The bloom already on the canvas is this frame's, unless something else
+     * painted over it -- which bloom_fix repairs. */
+    const int bloom_same = r->bloom_ok && rad == r->prev_rad && g256 == r->prev_g256 &&
+                           rgb == r->prev_rgb && px == r->prev_buf &&
+                           stride_px == r->prev_stride && w == r->prev_w && h == r->prev_h;
+    if (!bloom_same) {
+        const int32_t br = (int32_t)((rgb >> 16) & 0xFF);
+        const int32_t bg = (int32_t)((rgb >> 8) & 0xFF);
+        const int32_t bb = (int32_t)(rgb & 0xFF);
+        for (int i = 0; i < r->bloom_len; i++) {
+            int32_t k = (int32_t)r->bloom[i] * g256;   /* Q20 alpha */
+            int32_t cr = (br * k) >> 20, cg = (bg * k) >> 20, cb = (bb * k) >> 20;
+            r->bloom565[i] = (uint16_t)(((cr >> 3) << 11) | ((cg >> 2) << 5) | (cb >> 3));
+        }
+    }
+
+    /* The contrasted field, (v - .5) C + .5 in 1/256ths, once. Contrast is
+     * affine, so it commutes with the bilinear upsample (disc_row). */
+    {
+        const float cq = r->contrast * 256.0f;
+        const int nv = r->n * r->n * 3;
+        for (int i = 0; i < nv; i++) {
+            r->cf[i] = clamp_f((f->rgb[i] - 0.5f) * cq + 128.0f, -32000.0f, 32000.0f);
+        }
     }
 
     /*
@@ -759,9 +1007,11 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
     fr.s1inv = (int32_t)((float)(SHEEN_N << 20) / (rad1 * rad1));
     fr.s2inv = (int32_t)((float)(SHEEN_N << 20) / (rad2 * rad2));
 
-    /* Rows, and the span of every row offset; rows mirror about the centre. */
-    const int32_t y_lo = clamp_i((int32_t)ceilf(cy - 0.5f - ext_draw), 0, h - 1);
-    const int32_t y_hi = clamp_i((int32_t)floorf(cy - 0.5f + ext_draw), 0, h - 1);
+    /* Rows, and the span of every row offset; rows mirror about the centre.
+     * Every span is cut to the glass. */
+    const float reach_y = fminf(ext_draw, glass);
+    const int32_t y_lo = clamp_i((int32_t)ceilf(cy - 0.5f - reach_y), 0, h - 1);
+    const int32_t y_hi = clamp_i((int32_t)floorf(cy - 0.5f + reach_y), 0, h - 1);
     const float frac = (h & 1) ? 0.0f : 0.5f;
     const int imax = clamp_i((int32_t)ext_draw + 1, 0, r->span_cap - 1);
     /* The ring's LUT is nonzero from half - 1.5 element px; a pixel of margin. */
@@ -775,16 +1025,19 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
         s->xd1 = 0;
         s->xm0 = 1;
         s->xm1 = 0;
-        if (dy > ext_draw) {
+        if (dy > ext_draw || dy > glass) {
             continue;
         }
+        const float hg = sqrtf(glass * glass - dy * dy);
+        const int32_t g0 = clamp_i((int32_t)ceilf(cx - 0.5f - hg), 0, w - 1);
+        const int32_t g1 = clamp_i((int32_t)floorf(cx - 0.5f + hg), 0, w - 1);
         float hw = sqrtf(ext_draw * ext_draw - dy * dy);
-        s->xe0 = (int16_t)clamp_i((int32_t)ceilf(cx - 0.5f - hw), 0, w - 1);
-        s->xe1 = (int16_t)clamp_i((int32_t)floorf(cx - 0.5f + hw), 0, w - 1);
+        s->xe0 = (int16_t)clamp_i((int32_t)ceilf(cx - 0.5f - hw), g0, w - 1);
+        s->xe1 = (int16_t)clamp_i((int32_t)floorf(cx - 0.5f + hw), 0, g1);
         if (dy <= rad) {
             float hd = sqrtf(rad * rad - dy * dy);
-            s->xd0 = (int16_t)clamp_i((int32_t)ceilf(cx - 0.5f - hd), 0, w - 1);
-            s->xd1 = (int16_t)clamp_i((int32_t)floorf(cx - 0.5f + hd), 0, w - 1);
+            s->xd0 = (int16_t)clamp_i((int32_t)ceilf(cx - 0.5f - hd), g0, w - 1);
+            s->xd1 = (int16_t)clamp_i((int32_t)floorf(cx - 0.5f + hd), 0, g1);
         }
         if (dy < ring_in) {
             float hm = sqrtf(ring_in * ring_in - dy * dy);
@@ -801,6 +1054,7 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
     }
 
     uint32_t count = 0;
+    int32_t y_first = -1, y_last = -1;
     for (int32_t y = y_lo; y <= y_hi; y++) {
         const float dy = (float)y + 0.5f - cy;
         int i = (int)fabsf(dy);
@@ -813,20 +1067,44 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
         }
         uint16_t *row = &px[(size_t)y * (size_t)stride_px];
         const int32_t dy2 = (2 * y + 1 - h) * (2 * y + 1 - h);
+        /* Columns this row changed. */
+        int32_t lo = INT32_MAX, hi = -1;
         if (s->xd0 <= s->xd1) {
-            bloom_run(r, row, s->xe0, s->xd0 - 1, dy2, w, r4, binv, qcap);
-            disc_row(r, &fr, row, s->xd0, s->xd1, s->xm0, s->xm1, dy, cx, f);
-            bloom_run(r, row, s->xd1 + 1, s->xe1, dy2, w, r4, binv, qcap);
+            disc_row(r, &fr, row, s->xd0, s->xd1, s->xm0, s->xm1, dy, cx);
+            lo = s->xd0;
+            hi = s->xd1;
+            count += (uint32_t)(s->xd1 - s->xd0 + 1);
+            if (bloom_same) {
+                count += bloom_fix(r, row, s->xe0, s->xd0 - 1, dy2, w, r4, binv, qcap, &lo, &hi);
+                count += bloom_fix(r, row, s->xd1 + 1, s->xe1, dy2, w, r4, binv, qcap, &lo, &hi);
+            } else {
+                bloom_run(r, row, s->xe0, s->xd0 - 1, dy2, w, r4, binv, qcap);
+                bloom_run(r, row, s->xd1 + 1, s->xe1, dy2, w, r4, binv, qcap);
+                count += (uint32_t)((s->xe1 - s->xe0) - (s->xd1 - s->xd0));
+                lo = s->xe0;
+                hi = s->xe1;
+            }
+        } else if (bloom_same) {
+            count += bloom_fix(r, row, s->xe0, s->xe1, dy2, w, r4, binv, qcap, &lo, &hi);
         } else {
             bloom_run(r, row, s->xe0, s->xe1, dy2, w, r4, binv, qcap);
+            count += (uint32_t)(s->xe1 - s->xe0 + 1);
+            lo = s->xe0;
+            hi = s->xe1;
         }
-        count += (uint32_t)(s->xe1 - s->xe0 + 1);
+        if (lo > hi) {
+            continue;
+        }
+        if (y_first < 0) {
+            y_first = y;
+        }
+        y_last = y;
         int b = y / OBK_RASTER_BAND_ROWS - band_first;
-        if (s->xe0 < r->band_x0[b]) {
-            r->band_x0[b] = s->xe0;
+        if (lo < r->band_x0[b]) {
+            r->band_x0[b] = (int16_t)lo;
         }
-        if (s->xe1 > r->band_x1[b]) {
-            r->band_x1[b] = s->xe1;
+        if (hi > r->band_x1[b]) {
+            r->band_x1[b] = (int16_t)hi;
         }
     }
 
@@ -837,12 +1115,20 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
         }
     }
     r->prev_ext = ext;
-    r->y_lo = y_lo;
-    r->y_hi = y_hi;
+    r->y_lo = y_first;
+    r->y_hi = y_last;
     r->band_first = band_first;
     r->band_count = band_count;
     r->px = count;
     r->bands = bands;
+    r->bloom_ok = 1;
+    r->prev_rad = rad;
+    r->prev_g256 = g256;
+    r->prev_rgb = rgb;
+    r->prev_buf = px;
+    r->prev_stride = stride_px;
+    r->prev_w = w;
+    r->prev_h = h;
 }
 
 void obk_raster_draw(lv_obj_t *canvas, const obk_field_t *f,
@@ -859,7 +1145,8 @@ void obk_raster_draw(lv_obj_t *canvas, const obk_field_t *f,
                        (int32_t)buf->header.h, f, p, sheen_phase, amp);
 
     /* The canvas sits at 0,0 and covers the panel, so canvas and widget
-     * coordinates coincide (as in orb_raster.c). */
+     * coordinates coincide (as in orb_raster.c). Each band's area is what its
+     * rows changed, so it never leaves the glass. */
     for (int b = 0; b < r->band_count; b++) {
         if (r->band_x0[b] > r->band_x1[b]) {
             continue;
@@ -887,6 +1174,7 @@ void obk_raster_clear(lv_obj_t *canvas)
         s_r->band_count = 0;
         s_r->px = 0;
         s_r->bands = 0;
+        s_r->bloom_ok = 0;
     }
     lv_obj_invalidate(canvas);
 }
