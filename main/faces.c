@@ -30,8 +30,8 @@ static const face_t s_faces[] = {
       "a radial audio spectrum analyser, coloured bars fanned around the screen "
       "that jump with the sound; technical looking" },
 #if CONFIG_OPENBOT_ORB   /* openbot-puck hook */
-    { "openbot", "OpenBot's soft gradient orb in your Bot's colours" },
-#endif
+    { "openbot", "OpenBot's soft gradient orb in your Bot's colours" },   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
 };
 
 #define FACE_COUNT (sizeof(s_faces) / sizeof(s_faces[0]))

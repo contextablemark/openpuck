@@ -4,15 +4,18 @@
  * MEMORY RULES
  *   - Dot mask: diameter^2 bytes (about 217 kB), the span table, the
  *     mask-alpha, sheen and rim LUTs, the 1-D bloom LUT and the per-frame
- *     contrasted field (lowres^2 x 3 floats). All of them are allocated with
+ *     field scaled to levels (lowres^2 x 3 floats). All of them are allocated with
  *     heap_caps_malloc(..., MALLOC_CAP_SPIRAM), never internal RAM.
  *   - Static .bss stays at or below 256 B.
  *
  * PIXELS
  *   RGB565 packed (r<<11)|(g<<5)|b, the same layout orb_raster.c writes. A
- *   frame touches only the glass: a pixel whose centre lies outside the
- *   inscribed circle (radius min(w, h) / 2) is never read, written or
- *   invalidated by compose or draw (clear blanks the whole canvas). On the
+ *   frame writes only the glass: a pixel whose centre lies outside the
+ *   inscribed circle (radius min(w, h) / 2) is never read or written by
+ *   compose or draw (clear blanks the whole canvas). Draw invalidates one
+ *   rectangle per band, the bounding box of what that band's rows changed,
+ *   so a band near the top or bottom of the glass also invalidates the
+ *   off-glass corners of its box -- redrawn by LVGL, never changed. On the
  *   glass a frame touches each row's span of the disc and its bloom; while the
  *   radius, glow and palette hold still, bloom pixels are read and only those
  *   that differ (painted over by someone else) are rewritten.

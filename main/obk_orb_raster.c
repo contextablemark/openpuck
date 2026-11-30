@@ -49,7 +49,8 @@
  * A frame touches the disc (~170 k px at D = 466) plus the bloom annulus, and
  * nothing else -- and only where they are on the GLASS. The panel's active area
  * is the inscribed circle (radius min(w, h) / 2), so a pixel whose centre lies
- * outside it is never composed, written or invalidated: at full scale the disc
+ * outside it is never composed or written (a band's invalidated box can take
+ * in off-glass corners; see obk_raster_draw): at full scale the disc
  * IS the glass and no bloom pixel is drawn at all. The previous frame's extent
  * is remembered, and a frame covers max(this, previous) so a shrinking disc
  * never leaves a ring behind. Rows outside that are not read or written, and
@@ -594,8 +595,11 @@ typedef struct {
 #define PIXEL_LOOP OUT_OF_LINE
 #endif
 
-/* The mesh m = clamp(u) per channel and the dot knock-out under each of k
- * pixels of one field cell (no mask wrap inside them), into the scratch p. */
+/* The mesh m per channel and the dot knock-out under each of k pixels of one
+ * field cell (no mask wrap inside them), into the scratch p. m is the field
+ * level, already contrasted and clamped by obk_field_render and stepped
+ * linearly across the cell; the clamp here only absorbs the steps' rounding
+ * undershoot at 0 and 255. */
 static PIXEL_LOOP void mesh_mask(uint8_t *p, int32_t k, const run_t *rc)
 {
     const uint8_t *mrow = rc->mrow;
@@ -619,8 +623,9 @@ static PIXEL_LOOP void mesh_mask(uint8_t *p, int32_t k, const run_t *rc)
 
 /*
  * Then, for the same k pixels, per channel the dotted overlay
- *   v = overlay(m, 0) + keep * (overlay(m, s) - overlay(m, 0))
- * (see the ov LUT) and the lit value
+ *   v = overlay(F, 0) + keep * (F - overlay(F, 0)),  F = clamp((m - .5) 2C + .5)
+ * read from the ov LUT (see there) -- keep is 1 between dots and 0 on one --
+ * and the lit value
  *   out = (m * a + v * b + t) >> 15,
  * where a and b split the light's multiplier by the mask alpha and t is its
  * additive white (see light_at), stepped by st; packed to RGB565.
@@ -1287,8 +1292,10 @@ void obk_raster_draw(lv_obj_t *canvas, const obk_field_t *f,
                        (int32_t)buf->header.h, f, p, sheen_phase, amp);
 
     /* The canvas sits at 0,0 and covers the panel, so canvas and widget
-     * coordinates coincide (as in orb_raster.c). Each band's area is what its
-     * rows changed, so it never leaves the glass. */
+     * coordinates coincide (as in orb_raster.c). Each band's area is the
+     * bounding box of what its rows changed: every pixel written is in it,
+     * but where the glass narrows across the band's rows the box also takes in
+     * off-glass corners. Those are only redrawn, never changed. */
     for (int b = 0; b < r->band_count; b++) {
         if (r->band_x0[b] > r->band_x1[b]) {
             continue;

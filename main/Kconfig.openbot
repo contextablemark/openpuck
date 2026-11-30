@@ -201,9 +201,14 @@ menu "OpenBot Puck spike (Milestone 1)"
             bool "Per pixel (matches the web, slower)"
             help
                 Tints every disc pixel after the dots, sheen and rim, as the
-                web does. Costs about 30 ms a frame at a 466 px diameter in
-                every state except done, where the tint is the identity and the
-                pass is skipped. Mid-crossfade frames cost a second pass.
+                web does. Estimated at about 30 ms a frame at a 466 px
+                diameter (not yet measured on the device; confirm with
+                OPENBOT_ORB_PHASE_TIMING) in every state except done, where
+                the tint is the identity and the pass is skipped. A steady
+                state needs one pass: idle, listening and error only
+                saturate, thinking and streaming only hue-rotate. A second
+                pass runs only on crossfade frames between a saturate state
+                and a hue state, which need both.
     endchoice
 
     config OPENBOT_ORB_PHASE_TIMING
