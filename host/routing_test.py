@@ -337,8 +337,8 @@ def main():
     ap_.add_argument("--limit", type=int)
     args = ap_.parse_args()
 
-    if "DEEPGRAM_API_KEY" not in os.environ:
-        sys.exit("DEEPGRAM_API_KEY is not set")
+    if not os.environ.get("DEEPGRAM_API_KEY", "").strip():
+        sys.exit("DEEPGRAM_API_KEY is not set or empty")
     sys.path.insert(0, HERE)
     with open(args.settings) as f:
         base = json.load(f)
