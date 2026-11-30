@@ -364,7 +364,7 @@ menu "OpenBot Puck spike (Milestone 1)"
     config OPENBOT_HOME_CAPTION_WHITE_PCT
         int "Caption: how far its colour is lifted towards white (%)"
         depends on OPENBOT_HOME_SPEAK_CAPTION
-        default 35
+        default 20
         range 0 100
         help
             The caption starts from the status word's colour (the colour you
