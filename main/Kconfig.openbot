@@ -352,13 +352,24 @@ menu "OpenBot Puck spike (Milestone 1)"
         help
             While the agent speaks, one line of what it is saying sits in the
             centre of the rings (Montserrat Medium 28, at most 330 px wide),
-            in the rings' side colour lightened for black. Each sentence is
+            in the status word's colour lifted towards white
+            (OPENBOT_HOME_CAPTION_WHITE_PCT). Each sentence is
             shown when its audio reaches the speaker, not when its text
             arrives, and its lines are paced across its audio by their
             length; the last line fades out when the speech ends, and
             barge-in, an interrupt or a stopped session clear it at once. The
             user's words are never shown. A status confirmation flashed while
             it speaks takes the centre back. About 40 kB of PSRAM once shown.
+
+    config OPENBOT_HOME_CAPTION_WHITE_PCT
+        int "Caption: how far its colour is lifted towards white (%)"
+        depends on OPENBOT_HOME_SPEAK_CAPTION
+        default 35
+        range 0 100
+        help
+            The caption starts from the status word's colour (the colour you
+            chose, lifted to stay readable, as "ready" is drawn) and is taken
+            this far towards white. 0 matches "ready" exactly; 100 is white.
 
     config OPENBOT_PERSONA
         bool "Use the OpenBot Bot's persona"

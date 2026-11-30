@@ -67,6 +67,28 @@
 #include "ui_face.h"
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
 #include "obk_home_caption.h"
+#include "ui_tone.h"
+
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+/* The caption takes the status word's ink (the user's colour, lifted to stay
+ * readable, as "ready" is drawn), then CAPTION_WHITE_PCT of the way to white. */
+static uint32_t caption_ink(uint32_t tint)
+{
+    static uint32_t s_tint = 0xFFFFFFFFu, s_ink;
+    if (tint != s_tint) {
+        const uint32_t ink = ui_tone_ink(tint & 0xFFFFFFu);
+        const uint32_t w = CONFIG_OPENBOT_HOME_CAPTION_WHITE_PCT;
+        uint32_t out = 0;
+        for (int s = 16; s >= 0; s -= 8) {
+            const uint32_t c = (ink >> s) & 0xFF;
+            out |= (c + ((255 - c) * w + 50) / 100) << s;
+        }
+        s_tint = tint;
+        s_ink = out;
+    }
+    return s_ink;
+}
+#endif
 #endif
 
 #define CLOCK_START_S 7.0
@@ -294,6 +316,7 @@ static void render(const ui_render_ctx_t *ctx)
     (void)live;
 
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    obk_home_caption_set_ink(caption_ink(ctx->tint_rgb));
     obk_home_caption_before(ctx->canvas, ctx->now_us, dt,
                             live && ctx->behaviour != UI_BEHAVIOUR_LISTENING && !spec_up);
 #endif

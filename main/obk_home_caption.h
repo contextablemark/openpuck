@@ -75,6 +75,12 @@ typedef struct {
 
 void obk_home_caption_last_stats(obk_home_caption_stats_t *s);
 
-/* The caption's colour, 0xRRGGBB: the rings' side colour (pink and periwinkle
- * half and half, as the rings mix them) taken halfway to white. */
+/* The caption's colour, 0xRRGGBB, until obk_home_caption_set_ink() is called:
+ * the rings' side colour (pink and periwinkle half and half, as the rings mix
+ * them) taken halfway to white. The face replaces it with the status word's ink
+ * (ui_tone_ink of the user's colour), lifted part of the way to white. */
 #define OBK_HOME_CAPTION_RGB 0xD9B4E6
+
+/* Sets the caption's colour, 0xRRGGBB. A change redraws a line already shown.
+ * LVGL task only. */
+void obk_home_caption_set_ink(uint32_t rgb);

@@ -105,6 +105,8 @@ static int64_t s_t0;
 static obk_home_caption_stats_t s_st;
 
 static uint16_t s_col[3]; /* the colour, RGB565 channel units Q8 */
+static uint32_t s_col_rgb;  /* the same, as 0xRRGGBB */
+static bool s_recolour;     /* the colour changed since the line was drawn */
 
 /* ---------------- the font ---------------- */
 
@@ -300,12 +302,24 @@ esp_err_t obk_home_caption_init(int w, int h)
     c->h = h;
     c->maxw = MAX_W_466 * w / 466;
     obk_cap_reader_init(&c->rd);
-    const uint32_t rgb = OBK_HOME_CAPTION_RGB;
+    s_col_rgb = ~OBK_HOME_CAPTION_RGB; /* differs, so the next line sets it */
+    obk_home_caption_set_ink(OBK_HOME_CAPTION_RGB);
+    s_recolour = false;
+    __atomic_store_n(&s_c, c, __ATOMIC_RELEASE); /* last: the hooks test it */
+    return ESP_OK;
+}
+
+void obk_home_caption_set_ink(uint32_t rgb)
+{
+    rgb &= 0xFFFFFFu;
+    if (rgb == s_col_rgb) {
+        return;
+    }
+    s_col_rgb = rgb;
     s_col[0] = (uint16_t)(((rgb >> 16) & 0xFF) * 31 * 256 / 255);
     s_col[1] = (uint16_t)(((rgb >> 8) & 0xFF) * 63 * 256 / 255);
     s_col[2] = (uint16_t)((rgb & 0xFF) * 31 * 256 / 255);
-    __atomic_store_n(&s_c, c, __ATOMIC_RELEASE); /* last: the hooks test it */
-    return ESP_OK;
+    s_recolour = true;
 }
 
 void obk_home_caption_activate(void)
@@ -396,12 +410,13 @@ void obk_home_caption_before(lv_obj_t *canvas, int64_t now_us, float dt, bool al
      * about it changes. */
     lv_draw_buf_t *buf = lv_canvas_get_draw_buf(canvas);
     if (s_drawn && buf != NULL && buf->data != NULL &&
-        (!s_want || s_want_opa != s_opa || v.changed)) {
+        (!s_want || s_want_opa != s_opa || v.changed || s_recolour)) {
         s_st.px += restore_rows((uint16_t *)buf->data, (int32_t)(buf->header.stride / sizeof(uint16_t)), &s_box, 0,
                                 c->h - 1);
         inv_add(&s_box);
         s_drawn = false;
     }
+    s_recolour = false;
 }
 
 void obk_home_caption_after(lv_obj_t *canvas)
