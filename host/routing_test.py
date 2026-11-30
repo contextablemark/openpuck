@@ -339,6 +339,10 @@ def main():
 
     if not os.environ.get("DEEPGRAM_API_KEY", "").strip():
         sys.exit("DEEPGRAM_API_KEY is not set or empty")
+    try:
+        import websockets  # noqa: F401  # a missing module would error all 770 cases one by one
+    except ImportError:
+        sys.exit("the websockets module is missing: python3 -m pip install websockets")
     sys.path.insert(0, HERE)
     with open(args.settings) as f:
         base = json.load(f)
