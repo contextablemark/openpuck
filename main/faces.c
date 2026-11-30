@@ -32,6 +32,10 @@ static const face_t s_faces[] = {
 #if CONFIG_OPENBOT_ORB   /* openbot-puck hook */
     { "openbot", "OpenBot's soft gradient orb in your Bot's colours" },   /* openbot-puck hook */
 #endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
+    { "openbot_home", "OpenBot's home screen: three slowly turning rings of soft dots over a faint "   /* openbot-puck hook */
+      "glow, brightening with the voice" },   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
 };
 
 #define FACE_COUNT (sizeof(s_faces) / sizeof(s_faces[0]))

@@ -219,6 +219,108 @@ menu "OpenBot Puck spike (Milestone 1)"
             Logs a per-phase timing line every few seconds. A bench aid for
             the performance ladder. Leave it off in anything that ships.
 
+    config OPENBOT_HOME_FIELD
+        bool "OpenBot home field face"
+        default n
+        help
+            Builds the "openbot_home" face: the field behind OpenBot's empty
+            chat on the web (a soft gradient of four drifting blobs and three
+            rings of dots turning slowly), centred on the panel, lit by the
+            voice. The face is added to the upstream "Default display face"
+            choice (UI_DEFAULT_FACE_CHOICE) as "OpenBot home"; select it
+            there to make it the default face. It uses about 0.5 MB of PSRAM
+            once shown.
+
+    config OPENBOT_HOME_R_PX
+        int "Home field R (pixels)"
+        depends on OPENBOT_HOME_FIELD
+        default 179
+        range 100 200
+        help
+            The shader's R (0.3 x the message box's width on the web): the
+            gradient's scale, and the rings sit at 1.08, 1.165 and 1.25 R.
+            179 puts the outer ring's dots about 6 px inside the 466 px
+            glass at rest.
+
+    config OPENBOT_HOME_DOT_SCALE_PCT
+        int "Home field dot size (percent)"
+        depends on OPENBOT_HOME_FIELD
+        default 100
+        range 50 300
+        help
+            Dot size and soft edge, in percent of the web's proportion to R
+            (100 is the web: at R 179 a dot is 1.0 to 2.4 px across its
+            core). Raise it if the dots read too fine on the panel.
+
+    config OPENBOT_HOME_GLOW
+        bool "Draw the home field's gradient glow"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            The soft gradient behind the rings. Off draws the rings alone on
+            black, which is cheaper (no gradient stripes to stretch or flush)
+            and lets the two be compared on the panel.
+
+    config OPENBOT_HOME_GLOW_GAIN_PCT
+        int "Home field glow brightness (percent)"
+        depends on OPENBOT_HOME_FIELD
+        default 100
+        range 0 400
+        help
+            Multiplies the gradient's alpha. 100 is the web's dark theme
+            (0.18 at the centre), which is faint on a black AMOLED.
+
+    config OPENBOT_HOME_RING_GAIN_PCT
+        int "Home field ring brightness (percent)"
+        depends on OPENBOT_HOME_FIELD
+        default 100
+        range 0 400
+        help
+            Multiplies each dot's alpha, separately from the glow. 100 is the
+            web's dark theme (0.28 at most), which may be too faint on black.
+
+    config OPENBOT_HOME_GLOW_STRIPES
+        int "Redraw the home field's glow over this many frames"
+        depends on OPENBOT_HOME_GLOW
+        default 4
+        range 1 10
+        help
+            The glow drifts slowly, so each frame redraws and flushes only one
+            of this many horizontal stripes of it. A stripe whose energy has
+            moved on is redrawn at once, and all of it is redrawn while the
+            intro plays. 1 redraws (and flushes) the whole glow every frame.
+
+    config OPENBOT_HOME_ATTACK_HZ
+        int "Home field rise rate toward a louder voice (per second)"
+        depends on OPENBOT_HOME_FIELD
+        default 20
+        range 5 60
+        help
+            How fast the rings' energy (their size and the dots' alpha) rises
+            toward a louder voice: energy += (wanted - energy)(1 - e^(-rate dt)).
+            The web eases at 5 both ways; 20 covers about three quarters of a
+            step in one frame at 15 fps, so the rings follow the voice.
+            Falling, and the glow and the rotation speed, keep the web's 5.
+
+    config OPENBOT_HOME_INTRO_ON_SESSION
+        bool "Replay the home field's intro when a voice session starts"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            The intro (the field fades and grows in, then each ring draws
+            itself from the top) plays when the face appears. With this on it
+            also plays whenever a voice session starts, so connecting looks
+            like the web's first view.
+
+    config OPENBOT_HOME_PHASE_TIMING
+        bool "Log how long each home field render phase takes"
+        depends on OPENBOT_HOME_FIELD
+        default n
+        help
+            Logs "EVT obkhome phase ..." every 60 frames: the grid, glow and
+            dots times in microseconds, the pixels each wrote, and the area
+            invalidated. A bench aid. Leave it off in anything that ships.
+
     config OPENBOT_PERSONA
         bool "Use the OpenBot Bot's persona"
         default n
@@ -234,8 +336,14 @@ choice UI_DEFAULT_FACE_CHOICE
     config UI_DEFAULT_FACE_OPENBOT
         bool "OpenBot -- soft gradient orb in your Bot's colours"
         depends on OPENBOT_ORB
+    config UI_DEFAULT_FACE_OPENBOT_HOME
+        bool "OpenBot home -- the rings of dots from OpenBot's empty chat"
+        depends on OPENBOT_HOME_FIELD
 endchoice
 
+# The face table appends openbot, then openbot_home, each only when built.
 config UI_DEFAULT_FACE
     int
     default 2 if UI_DEFAULT_FACE_OPENBOT
+    default 3 if UI_DEFAULT_FACE_OPENBOT_HOME && OPENBOT_ORB
+    default 2 if UI_DEFAULT_FACE_OPENBOT_HOME

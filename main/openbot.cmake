@@ -16,6 +16,10 @@ if(CONFIG_OPENBOT_ORB)
     list(APPEND OPENBOT_SRCS obk_palette.c obk_orb_model.c obk_orb_raster.c face_obk_orb.c)
 endif()
 
+if(CONFIG_OPENBOT_HOME_FIELD)
+    list(APPEND OPENBOT_SRCS obk_home_raster.c face_obk_home.c)
+endif()
+
 if(CONFIG_OPENBOT_PERSONA)
     list(APPEND OPENBOT_EMBED prompt/openbot-identity.md)
 endif()
