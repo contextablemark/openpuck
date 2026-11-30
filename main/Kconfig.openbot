@@ -130,95 +130,6 @@ menu "OpenBot Puck spike (Milestone 1)"
             nothing else. Defaults to 3; 2 is the tuning value. Kept small so
             the response fits the device's buffers.
 
-    config OPENBOT_ORB
-        bool "OpenBot orb face"
-        default n
-        help
-            Builds the soft gradient orb drawn in the Bot's own colours. The
-            OpenBot face is added to the upstream "Default display face"
-            choice (UI_DEFAULT_FACE_CHOICE) as "OpenBot"; select it there to
-            make it the default face.
-
-    config OPENBOT_ORB_SEED
-        string "Orb colour seed"
-        depends on OPENBOT_ORB
-        default "general-assistant"
-        help
-            Text the orb's colours are derived from. The same seed always gives
-            the same orb, so use the Bot's slug to match its look elsewhere.
-
-    config OPENBOT_ORB_LOWRES
-        int "Orb low-resolution field size (pixels)"
-        depends on OPENBOT_ORB
-        default 58
-        help
-            Side of the square the gradient field is computed at before it is
-            scaled up to the orb's diameter. Smaller is cheaper and softer.
-
-    config OPENBOT_ORB_DIAMETER
-        int "Orb diameter (pixels)"
-        depends on OPENBOT_ORB
-        default 466
-        help
-            Diameter of the drawn orb on the panel.
-
-    config OPENBOT_ORB_DOT_PITCH_Q8
-        int "Orb dot pitch (8.8 fixed point pixels)"
-        depends on OPENBOT_ORB
-        default 1910
-        help
-            Spacing of the dots that make up the orb, in 8.8 fixed point:
-            1910 is 7.46 px, and 2048 is the 8 px tile.
-
-    config OPENBOT_ORB_FIELD_EVERY_N
-        int "Render the orb field every N frames"
-        depends on OPENBOT_ORB
-        default 1
-        range 1 4
-        help
-            Renders the mesh field once every N frames and reuses it between
-            them. Rung 4 of the performance ladder: raise it only when the
-            frame rate needs the headroom.
-
-    choice OPENBOT_ORB_TINT
-        prompt "Orb state tint"
-        depends on OPENBOT_ORB
-        default OPENBOT_ORB_TINT_LOWRES
-        help
-            Where the orb applies each state's tint (the web's per-state
-            saturate and hue-rotate). Thinking and error are the states it
-            shows most in.
-
-        config OPENBOT_ORB_TINT_LOWRES
-            bool "Low-res field (free)"
-            help
-                Tints the low-resolution field before the dots are drawn. It
-                costs nothing per pixel, but the dots' extra contrast then
-                re-saturates the tint, so thinking reads deep blue and error
-                saturated cyan instead of the web's colours.
-
-        config OPENBOT_ORB_TINT_PERPIXEL
-            bool "Per pixel (matches the web, slower)"
-            help
-                Tints every disc pixel after the dots, sheen and rim, as the
-                web does. Estimated at about 30 ms a frame at a 466 px
-                diameter (not yet measured on the device; confirm with
-                OPENBOT_ORB_PHASE_TIMING) in every state except done, where
-                the tint is the identity and the pass is skipped. A steady
-                state needs one pass: idle, listening and error only
-                saturate, thinking and streaming only hue-rotate. A second
-                pass runs only on crossfade frames between a saturate state
-                and a hue state, which need both.
-    endchoice
-
-    config OPENBOT_ORB_PHASE_TIMING
-        bool "Log how long each orb render phase takes"
-        depends on OPENBOT_ORB
-        default n
-        help
-            Logs a per-phase timing line every few seconds. A bench aid for
-            the performance ladder. Leave it off in anything that ships.
-
     config OPENBOT_HOME_FIELD
         bool "OpenBot home field face"
         default n
@@ -427,17 +338,12 @@ menu "OpenBot Puck spike (Milestone 1)"
 endmenu
 
 choice UI_DEFAULT_FACE_CHOICE
-    config UI_DEFAULT_FACE_OPENBOT
-        bool "OpenBot -- soft gradient orb in your Bot's colours"
-        depends on OPENBOT_ORB
     config UI_DEFAULT_FACE_OPENBOT_HOME
         bool "OpenBot home -- the rings of dots from OpenBot's empty chat"
         depends on OPENBOT_HOME_FIELD
 endchoice
 
-# The face table appends openbot, then openbot_home, each only when built.
+# The face table appends openbot_home when built.
 config UI_DEFAULT_FACE
     int
-    default 2 if UI_DEFAULT_FACE_OPENBOT
-    default 3 if UI_DEFAULT_FACE_OPENBOT_HOME && OPENBOT_ORB
     default 2 if UI_DEFAULT_FACE_OPENBOT_HOME

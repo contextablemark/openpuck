@@ -12,10 +12,6 @@ if(CONFIG_OPENBOT_SPIKE_DUAL)
     list(APPEND OPENBOT_SRCS obk_client.c obk_spike.c)
 endif()
 
-if(CONFIG_OPENBOT_ORB)
-    list(APPEND OPENBOT_SRCS obk_palette.c obk_orb_model.c obk_orb_raster.c face_obk_orb.c)
-endif()
-
 if(CONFIG_OPENBOT_HOME_FIELD)
     list(APPEND OPENBOT_SRCS obk_home_raster.c face_obk_home.c)
 endif()

@@ -1,6 +1,6 @@
 /*
  * Host checks and pictures for OpenBot's home field. Builds main/obk_home_raster.c
- * with host/obk_orb_stubs and compares it with host/obk_home_ref.c. Host only;
+ * with host/obk_stubs and compares it with host/obk_home_ref.c. Host only;
  * driven by host/obk_home.sh.
  *
  *   parity                every case below, device against reference: max and

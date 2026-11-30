@@ -1,4 +1,4 @@
-/* Host stub: just the error codes the orb's sources name. */
+/* Host stub: just the error codes the faces' sources name. */
 #pragma once
 #include <stdint.h>
 typedef int esp_err_t;

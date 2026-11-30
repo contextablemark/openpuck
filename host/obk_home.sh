@@ -63,11 +63,11 @@ cd "$(dirname "$0")"
 OUT=build/obk_home
 mkdir -p "$OUT"
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
-    -Iobk_orb_stubs -I../main -I. -o build/obk_home_tool \
-    obk_home_tool.c obk_home_ref.c ../main/obk_home_raster.c obk_orb_stubs/lvgl_fake.c -lm
+    -Iobk_stubs -I../main -I. -o build/obk_home_tool \
+    obk_home_tool.c obk_home_ref.c ../main/obk_home_raster.c obk_stubs/lvgl_fake.c -lm
 T=./build/obk_home_tool
-# The face reads its Kconfig values; these are the defaults (obk_orb_stubs's
-# sdkconfig.h holds only the orb's). It is built twice: at the defaults, and
+# The face reads its Kconfig values; these are the defaults (obk_stubs's
+# sdkconfig.h is empty). It is built twice: at the defaults, and
 # as the board runs it (rings only, ring gain 175), which also writes the
 # idle clock's golden frames.
 FACE_CFG="-DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=140 \
@@ -77,14 +77,14 @@ FACE_CFG="-DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_
     -DCONFIG_OPENBOT_HOME_IDLE_CLOCK=1 -DCONFIG_OPENBOT_HOME_IDLE_GAIN_PCT=70 -DCONFIG_OPENBOT_HOME_IDLE_FRAME_MS=100"
 FACE_SRC="obk_home_face_test.c obk_home_ref.c ../main/face_obk_home.c ../main/obk_home_raster.c ../main/obk_caption.c \
     ../main/obk_home_caption.c ../main/obk_home_idle.c ../main/font_panel_28.c ../main/font_panel_18.c \
-    ../main/font_clock_52.c ../main/font_clock_15.c obk_orb_stubs/lvgl_fake.c"
+    ../main/font_clock_52.c ../main/font_clock_15.c obk_stubs/lvgl_fake.c"
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
     -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=8 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
-    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_test \
+    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_stubs -I../main -I. -o build/obk_home_face_test \
     $FACE_SRC -lm
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
     -DCONFIG_OPENBOT_HOME_GLOW=0 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=175 \
-    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_board \
+    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_stubs -I../main -I. -o build/obk_home_face_board \
     $FACE_SRC -lm
 # And the caption's logic on its own, with a stub font.
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -I../main -o build/obk_caption_test obk_caption_test.c ../main/obk_caption.c
