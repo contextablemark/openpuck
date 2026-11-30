@@ -13,7 +13,8 @@
  *   web T INTRO E OUT     a 1464x1158 reference frame laid out as the video
  *   sheet VID OUT         the contact sheet from VID/f<frame>.rgb video frames
  *
- * Options before the mode: --rings (glow off), --stripes N, --scale PCT.
+ * Options before the mode: --rings (glow off), --stripes N (default 8), --scale
+ * PCT (the dot scale, default 140); the defaults are Kconfig's.
  * Writes RGB888 .rgb; obk_home.sh turns them into PNGs.
  */
 #include <math.h>
@@ -28,8 +29,8 @@
 #define R_PX 179
 
 static obk_home_cfg_t s_cfg = {
-    .r_px = R_PX, .dot_scale_pct = 100, .glow_gain_pct = 100, .ring_gain_pct = 100,
-    .glow = true, .stripes = 4,
+    .r_px = R_PX, .dot_scale_pct = 140, .glow_gain_pct = 100, .ring_gain_pct = 100,
+    .glow = true, .stripes = 8, /* CONFIG_OPENBOT_HOME_GLOW_STRIPES's default */
 };
 
 static float dot_s(void)
@@ -171,8 +172,8 @@ static int parity(void)
             }
         }
         const int bad = gmax >= TOL_GLOW || dmax > TOL_DOT;
-        printf("parity[%s%s%s] %s gradient max %.3f mean %.3f bias %+.4f | dots max %.3f mean %.3f (%ld px, worst at %d,%d)\n",
-               k->name, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct != 100 ? ",scaled" : "", bad ? "FAILED" : "ok", gmax, gn ? gsum / gn : 0,
+        printf("parity[%s%s,s%d] %s gradient max %.3f mean %.3f bias %+.4f | dots max %.3f mean %.3f (%ld px, worst at %d,%d)\n",
+               k->name, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct, bad ? "FAILED" : "ok", gmax, gn ? gsum / gn : 0,
                gn ? gbias / gn : 0, dmax, dn ? dsum / dn : 0, dn / 3, dat[0], dat[1]);
         fail |= bad;
     }
@@ -234,8 +235,9 @@ static int seq(void)
                 outside += !in;
             }
         }
-        /* No dot left behind: the canvas is the gradient buffer plus this
-         * frame's dots, and black off the glass. */
+        /* No dot left behind: the canvas is the gradient as each row was last
+         * drawn (the raster's host-only copy) plus this frame's dots, and
+         * black off the glass. */
         const uint16_t *g = obk_home_test_glow();
         for (int y = 0; y < W; y++) {
             for (int x = 0; x < W; x++) {
@@ -261,9 +263,9 @@ static int seq(void)
         same = memcmp(fresh, s_px, sizeof fresh) == 0;
         fail |= !same;
     }
-    printf("seq[stripes %d%s] %s (60 frames; max %d areas; loop mean: %.0f px invalidated = %.1f%% of the panel in %.1f areas, "
+    printf("seq[stripes %d%s,s%d] %s (60 frames; max %d areas; loop mean: %.0f px invalidated = %.1f%% of the panel in %.1f areas, "
            "%.0f gradient px, %.0f dot px)%s\n",
-           s_cfg.stripes, s_cfg.glow ? "" : ",rings", fail ? "FAILED" : "ok", max_areas, sum_inv / n_loop,
+           s_cfg.stripes, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct, fail ? "FAILED" : "ok", max_areas, sum_inv / n_loop,
            100.0 * sum_inv / n_loop / (W * W), sum_areas / n_loop, sum_glow / n_loop, sum_dot / n_loop,
            same < 0 ? "" : same ? "; last frame equals a fresh one" : "; last frame DIFFERS from a fresh one");
     return fail;
@@ -543,7 +545,9 @@ static int sheet(const char *vid, const char *out)
     static const char *const PUCK[] = { "rest", "ready", "voice", "intro03", "intro06" };
     static const char *const PUCK_LAB[] = { "E=0", "E=0.3", "E=1", "INTRO=0.3", "INTRO=0.6" };
     for (int row = 0; row < 2; row++) {
-        text(&im, GAP, y + 4, 2, row ? "PUCK REFERENCE (FLOAT)" : "PUCK DEVICE RENDERER (RGB565) - R=179 DOT SCALE 0.895");
+        char head[96];
+        snprintf(head, sizeof head, "PUCK DEVICE RENDERER (RGB565) - R=%d DOT SCALE %.3f", s_cfg.r_px, (double)dot_s());
+        text(&im, GAP, y + 4, 2, row ? "PUCK REFERENCE (FLOAT)" : head);
         for (int i = 0; i < 5; i++) {
             snprintf(path, sizeof path, "%s/%s_%s.rgb", out, row ? "ref" : "dev", PUCK[i]);
             uint8_t *p = load(path, (size_t)W * W * 3);

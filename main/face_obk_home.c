@@ -81,6 +81,7 @@ static obk_home_rot_t s_rot[OBK_HOME_RINGS];
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
 static uint32_t s_acc_field, s_acc_glow, s_acc_dots, s_acc_total;
 static uint32_t s_acc_glow_px, s_acc_dot_px, s_acc_inv_px, s_acc_areas, s_acc_n;
+static uint32_t s_acc_build, s_acc_erase, s_acc_blend, s_acc_erase_px;
 #endif
 
 static esp_err_t init(lv_obj_t *canvas)
@@ -221,17 +222,25 @@ static void render(const ui_render_ctx_t *ctx)
     s_acc_dot_px += st.dot_px;
     s_acc_inv_px += st.inv_px;
     s_acc_areas += st.areas;
+    s_acc_build += st.build_us;
+    s_acc_erase += st.erase_us;
+    s_acc_blend += st.blend_us;
+    s_acc_erase_px += st.erase_px;
     if (++s_acc_n >= 60) {
+        /* New fields go on the end: what parses the older line still does.
+         * build, erase and blend split dots. */
         ESP_LOGI("face_obk_home",
                  "EVT obkhome phase field=%u glow=%u dots=%u total=%u glow_px=%u dot_px=%u inv_px=%u areas=%u "
-                 "e=%.2f/%.2f",
+                 "e=%.2f/%.2f build=%u erase=%u blend=%u erase_px=%u",
                  (unsigned)(s_acc_field / s_acc_n), (unsigned)(s_acc_glow / s_acc_n),
                  (unsigned)(s_acc_dots / s_acc_n), (unsigned)(s_acc_total / s_acc_n),
                  (unsigned)(s_acc_glow_px / s_acc_n), (unsigned)(s_acc_dot_px / s_acc_n),
                  (unsigned)(s_acc_inv_px / s_acc_n), (unsigned)(s_acc_areas / s_acc_n), (double)s_e_ring,
-                 (double)s_e_glow);
+                 (double)s_e_glow, (unsigned)(s_acc_build / s_acc_n), (unsigned)(s_acc_erase / s_acc_n),
+                 (unsigned)(s_acc_blend / s_acc_n), (unsigned)(s_acc_erase_px / s_acc_n));
         s_acc_field = s_acc_glow = s_acc_dots = s_acc_total = 0;
         s_acc_glow_px = s_acc_dot_px = s_acc_inv_px = s_acc_areas = s_acc_n = 0;
+        s_acc_build = s_acc_erase = s_acc_blend = s_acc_erase_px = 0;
     }
 #endif
 }

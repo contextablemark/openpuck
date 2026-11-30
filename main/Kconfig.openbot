@@ -228,7 +228,7 @@ menu "OpenBot Puck spike (Milestone 1)"
             rings of dots turning slowly), centred on the panel, lit by the
             voice. The face is added to the upstream "Default display face"
             choice (UI_DEFAULT_FACE_CHOICE) as "OpenBot home"; select it
-            there to make it the default face. It uses about 0.5 MB of PSRAM
+            there to make it the default face. It uses about 0.1 MB of PSRAM
             once shown.
 
     config OPENBOT_HOME_R_PX
@@ -245,12 +245,14 @@ menu "OpenBot Puck spike (Milestone 1)"
     config OPENBOT_HOME_DOT_SCALE_PCT
         int "Home field dot size (percent)"
         depends on OPENBOT_HOME_FIELD
-        default 100
+        default 140
         range 50 300
         help
-            Dot size and soft edge, in percent of the web's proportion to R
-            (100 is the web: at R 179 a dot is 1.0 to 2.4 px across its
-            core). Raise it if the dots read too fine on the panel.
+            Dot size and soft edge, in percent of the web's proportion to R.
+            100 is the web: at R 179 a dot is 1.0 to 2.4 px across its core,
+            which reads too fine on the panel. 140, the default, is the size
+            signed off on the panel. The dots' cost grows with their area,
+            roughly the square of this.
 
     config OPENBOT_HOME_GLOW
         bool "Draw the home field's gradient glow"
@@ -282,13 +284,16 @@ menu "OpenBot Puck spike (Milestone 1)"
     config OPENBOT_HOME_GLOW_STRIPES
         int "Redraw the home field's glow over this many frames"
         depends on OPENBOT_HOME_GLOW
-        default 4
+        default 8
         range 1 10
         help
             The glow drifts slowly, so each frame redraws and flushes only one
             of this many horizontal stripes of it. A stripe whose energy has
             moved on is redrawn at once, and all of it is redrawn while the
-            intro plays. 1 redraws (and flushes) the whole glow every frame.
+            intro grows and fades it in. 1 redraws (and flushes) the whole
+            glow every frame. Over 8 frames the drift moves the glow by at
+            most a twentieth of an RGB565 step, well under the dither, and
+            each frame redraws and flushes about half as much as at 4.
 
     config OPENBOT_HOME_ATTACK_HZ
         int "Home field rise rate toward a louder voice (per second)"
@@ -318,8 +323,11 @@ menu "OpenBot Puck spike (Milestone 1)"
         default n
         help
             Logs "EVT obkhome phase ..." every 60 frames: the grid, glow and
-            dots times in microseconds, the pixels each wrote, and the area
-            invalidated. A bench aid. Leave it off in anything that ships.
+            dots times in microseconds, the pixels each wrote, the area
+            invalidated, and the dots' time split into the sprite list
+            (build), erasing last frame's (erase) and drawing (blend), with
+            the pixels erased. A bench aid. Leave it off in anything that
+            ships.
 
     config OPENBOT_PERSONA
         bool "Use the OpenBot Bot's persona"

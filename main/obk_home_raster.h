@@ -3,10 +3,11 @@
  * that OpenBot's web app draws behind an empty chat (HOME_FIELD_FRAGMENT in
  * OpenBot's app/src/lib/home-field.ts), centred on the panel.
  *
- * The gradient is evaluated on an 8 px grid and stretched, and kept in its own
- * PSRAM buffer so dots can be erased; it is refreshed a stripe at a time. The
- * dots are drawn as antialiased sprites over it, and only the boxes they
- * touched are invalidated. See obk_home_raster.c.
+ * The gradient is evaluated on an 8 px grid and stretched; each band keeps the
+ * grid it was last drawn from, so a dot can be erased by stretching the grid
+ * again under it. It is refreshed a stripe at a time. The dots are drawn as
+ * antialiased sprites over it, from tables, and only the boxes they touched
+ * are invalidated. See obk_home_raster.c.
  */
 #pragma once
 
@@ -46,6 +47,9 @@ typedef struct {
     uint32_t field_us, glow_us, dots_us; /* low-res grid, stretch, sprites */
     uint32_t glow_px, dot_px;            /* pixels written by each */
     uint32_t inv_px, areas;              /* invalidated */
+    /* dots_us split: the sprite list, erasing last frame's dots, drawing */
+    uint32_t build_us, erase_us, blend_us;
+    uint32_t erase_px; /* pixels restored to the gradient (or black) */
 } obk_home_stats_t;
 
 /* The shader's rotation at time t and a constant energy e: dir t speed (1 + 1.2 e). */
@@ -78,7 +82,8 @@ void obk_home_clear(lv_obj_t *canvas);
 void obk_home_last_stats(obk_home_stats_t *s);
 
 #ifdef OBK_HOST_TEST
-/* The gradient buffer (NULL with the glow off). */
+/* The gradient alone as it stands on the canvas, each band from the grid it was
+ * last drawn from, black off the glass (NULL with the glow off). */
 const uint16_t *obk_home_test_glow(void);
 /* The frame obk_home_draw last drew, and how many it has drawn. */
 const obk_home_frame_t *obk_home_test_last(uint32_t *draws);

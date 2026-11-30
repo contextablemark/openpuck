@@ -1,18 +1,22 @@
 #!/bin/sh
 # Check the home field's device renderer (main/obk_home_raster.c) against the
 # float port of OpenBot's shader (host/obk_home_ref.c), and pin its pixels:
-#   parity    every case in obk_home_tool.c, device against reference, with the
-#             glow, rings only, and dots scaled 2.5x (the per-pixel cell test):
-#             gradient pixels under one RGB565 step, dot pixels within two
-#   seq       60 incremental frames, 4 stripes, 1 stripe and rings only: every
-#             changed pixel invalidated, no dot left behind, at most 26 areas,
-#             and with one stripe the last frame equal to a fresh one
+#   parity    every case in obk_home_tool.c, device against reference, at the
+#             default dot scale (140) with the glow and with the rings only,
+#             and at 100 (the web's), 200 (the ring 0 sprites reach their
+#             cells' edges: the per-pixel cell test) and 250: gradient pixels
+#             under one RGB565 step, dot pixels within two
+#   seq       60 incremental frames, 8 stripes (the default), 4, 1, and rings
+#             only, and at scale 200: every changed pixel invalidated, no dot left behind
+#             (the canvas is the gradient as each band was drawn, plus this
+#             frame's dots), at most 26 areas, and with one stripe the last
+#             frame equal to a fresh one
 #   face      main/face_obk_home.c driven through ui_face_t: the energy per
 #             session state, the rings' fast rise and the web's 5/s ease, the
 #             intro on activation and on a session start, the frozen hold and
 #             each ring's direction and speed
-#   golden    the case frames (glow and rings-only variants) against the
-#             SHA-256s in testdata/obk_home/states.sha256
+#   golden    the case frames (glow and rings-only variants, default dot
+#             scale) against the SHA-256s in testdata/obk_home/states.sha256
 #
 # With OBK_HOME_VIDEO set to the web's reference recording (1464x1158, 30 fps:
 # "Orb Animation.mov"), it also extracts the frames it needs into
@@ -40,9 +44,9 @@ T=./build/obk_home_tool
 # The face reads its Kconfig values; these are the defaults (obk_orb_stubs's
 # sdkconfig.h holds only the orb's).
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
-    -DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=100 \
+    -DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=140 \
     -DCONFIG_OPENBOT_HOME_GLOW_GAIN_PCT=100 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
-    -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=4 -DCONFIG_OPENBOT_HOME_ATTACK_HZ=20 \
+    -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=8 -DCONFIG_OPENBOT_HOME_ATTACK_HZ=20 \
     -DCONFIG_OPENBOT_HOME_INTRO_ON_SESSION=1 -DCONFIG_OPENBOT_HOME_PHASE_TIMING=1 \
     -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_test \
     obk_home_face_test.c ../main/face_obk_home.c ../main/obk_home_raster.c obk_orb_stubs/lvgl_fake.c -lm
@@ -50,10 +54,16 @@ cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
 fail=0
 $T parity || fail=1
 $T --rings parity || fail=1
+$T --scale 100 parity || fail=1
+$T --scale 200 parity || fail=1
+$T --scale 200 --rings parity || fail=1
 $T --scale 250 parity || fail=1
 $T seq || fail=1
+$T --stripes 4 seq || fail=1
 $T --stripes 1 seq || fail=1
 $T --rings seq || fail=1
+$T --scale 200 seq || fail=1
+$T --scale 200 --rings seq || fail=1
 ./build/obk_home_face_test || fail=1
 
 VARIANTS="glow rings"
