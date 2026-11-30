@@ -5,15 +5,64 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "obk_orb_model.h"
+#include "obk_orb_raster.h"
+
+#define SIZE 466
+
+/* --states DIR: one composed 466x466 frame per orb state, as DIR/<state>.rgb (RGB888). */
+static int dump_states(const char *dir)
+{
+    static const char *const NAMES[] = { "idle", "listening", "thinking", "streaming", "done", "error" };
+    static uint16_t px[SIZE * SIZE];
+    static uint8_t rgb[SIZE * SIZE * 3];
+
+    if (obk_raster_init(SIZE, 58, 1910) != ESP_OK) {
+        fprintf(stderr, "obk_raster_init failed\n");
+        return 1;
+    }
+    obk_raster_set_palette(&OBK_PALETTES[6]);
+
+    obk_field_t f;
+    if (obk_field_init(&f, 58) != ESP_OK) {
+        fprintf(stderr, "obk_field_init failed\n");
+        return 1;
+    }
+
+    for (int s = 0; s < 6; s++) {
+        obk_field_render(&f, &OBK_PALETTES[6], 37, obk_ai_preset((obk_ai_state_t)s), 0);
+        memset(px, 0, sizeof px);
+        obk_raster_compose(px, SIZE, SIZE, SIZE, &f, obk_ai_preset((obk_ai_state_t)s), 0, 0);
+        for (int i = 0; i < SIZE * SIZE; i++) {
+            uint16_t v = px[i];
+            rgb[i * 3 + 0] = (uint8_t)(((v >> 11) & 0x1F) * 255 / 31);
+            rgb[i * 3 + 1] = (uint8_t)(((v >> 5) & 0x3F) * 255 / 63);
+            rgb[i * 3 + 2] = (uint8_t)((v & 0x1F) * 255 / 31);
+        }
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s.rgb", dir, NAMES[s]);
+        FILE *out = fopen(path, "wb");
+        if (!out || fwrite(rgb, 1, sizeof rgb, out) != sizeof rgb) {
+            fprintf(stderr, "cannot write %s\n", path);
+            return 1;
+        }
+        fclose(out);
+    }
+    return 0;
+}
 
 /* Must match PALETTES and ANGLES in obk_orb_ref.mjs exactly, in order. */
 static const int PALETTES[] = { 0, 6 };
 static const int ANGLES[] = { 0, 37, 180, 311 };
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc == 3 && strcmp(argv[1], "--states") == 0) {
+        return dump_states(argv[2]);
+    }
+
     const char *env = getenv("OBK_LOWRES");
     int n = env ? atoi(env) : 58;
     if (n <= 0) {

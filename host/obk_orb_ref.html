@@ -1,0 +1,224 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>OpenBot orb: reference vs port</title>
+<style>
+        @property --angle {
+          syntax: "<angle>";
+          inherits: false;
+          initial-value: 0deg;
+        }
+
+        .agent-orb {
+          display: grid;
+          grid-template-areas: "stack";
+          overflow: hidden;
+          border-radius: 50%;
+          position: relative;
+          isolation: isolate;
+        }
+
+        .agent-orb::before,
+        .agent-orb::after,
+        .agent-orb > .agent-orb-layer {
+          content: "";
+          display: block;
+          grid-area: stack;
+          width: 100%;
+          height: 100%;
+          border-radius: 50%;
+        }
+
+        /* Glassy highlight that drifts, so the sheen never sits still enough to
+           read as a printed-on gradient. */
+        .agent-orb-sheen {
+          background:
+            radial-gradient(circle at 30% 24%, hsl(0 0% 100% / 0.32), transparent 34%),
+            radial-gradient(circle at 72% 80%, hsl(0 0% 100% / 0.07), transparent 48%);
+          mix-blend-mode: screen;
+          animation: agent-drift var(--drift-duration) ease-in-out infinite alternate;
+        }
+
+        /* Lit top edge, shaded bottom, thin inner ring. */
+        .agent-orb-rim {
+          box-shadow:
+            inset 0 0 0 1px hsl(0 0% 100% / 0.16),
+            inset 0 calc(var(--rim) * 1) calc(var(--rim) * 2) hsl(0 0% 100% / 0.22),
+            inset 0 calc(var(--rim) * -1.2) calc(var(--rim) * 2.4) hsl(0 0% 0% / 0.4);
+          pointer-events: none;
+        }
+
+        @keyframes agent-drift {
+          0% { transform: translate(-6%, -4%) scale(1.05); }
+          100% { transform: translate(7%, 6%) scale(1.12); }
+        }
+
+        .agent-orb::before {
+          background:
+            conic-gradient(
+              from calc(var(--angle) * 2) at 25% 70%,
+              var(--c3),
+              transparent 20% 80%,
+              var(--c3)
+            ),
+            conic-gradient(
+              from calc(var(--angle) * 2) at 45% 75%,
+              var(--c2),
+              transparent 30% 60%,
+              var(--c2)
+            ),
+            conic-gradient(
+              from calc(var(--angle) * -3) at 80% 20%,
+              var(--c1),
+              transparent 40% 60%,
+              var(--c1)
+            ),
+            conic-gradient(
+              from calc(var(--angle) * 1.5) at 60% 35%,
+              var(--c4),
+              transparent 25% 75%,
+              var(--c4)
+            ),
+            conic-gradient(
+              from calc(var(--angle) * 2) at 15% 5%,
+              var(--c2),
+              transparent 10% 90%,
+              var(--c2)
+            ),
+            conic-gradient(
+              from calc(var(--angle) * 1) at 20% 80%,
+              var(--c1),
+              transparent 10% 90%,
+              var(--c1)
+            ),
+            conic-gradient(
+              from calc(var(--angle) * -2) at 85% 10%,
+              var(--c3),
+              transparent 20% 80%,
+              var(--c3)
+            );
+          box-shadow: inset var(--bg) 0 0 var(--shadow-spread)
+            calc(var(--shadow-spread) * 0.2);
+          /* The saturate() pass is what keeps the colour alive after the blur
+             and the overlaid dot pattern have both eaten into it. */
+          filter: blur(var(--blur-amount)) contrast(var(--contrast-amount))
+            saturate(1.4);
+          animation: rotate var(--animation-duration) linear infinite;
+        }
+
+        .agent-orb::after {
+          background-image: radial-gradient(
+            circle at center,
+            var(--bg) var(--dot-size),
+            transparent var(--dot-size)
+          );
+          background-size: calc(var(--dot-size) * 2) calc(var(--dot-size) * 2);
+          backdrop-filter: blur(calc(var(--blur-amount) * 2))
+            contrast(calc(var(--contrast-amount) * 2));
+          mix-blend-mode: overlay;
+        }
+
+        /* Apply mask only when radius is greater than 0 */
+        .agent-orb[style*="--mask-radius: 0%"]::after {
+          mask-image: none;
+        }
+
+        .agent-orb:not([style*="--mask-radius: 0%"])::after {
+          mask-image: radial-gradient(
+            black var(--mask-radius),
+            transparent 75%
+          );
+        }
+
+        @keyframes rotate {
+          to {
+            --angle: 360deg;
+          }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .agent-orb::before,
+          .agent-orb-sheen {
+            animation: none;
+          }
+        }
+
+        .agent-orb[data-still]::before,
+        .agent-orb[data-still] .agent-orb-sheen {
+          animation: none;
+        }
+      </style>
+<style>
+body { background: #000; color: #aaa; font: 13px system-ui, sans-serif; margin: 24px; }
+.grid { display: grid; grid-template-columns: repeat(2, 626px); gap: 24px; }
+.cell { position: relative; padding: 80px; }
+.label { position: absolute; top: 8px; left: 8px; }
+.stage { position: relative; }
+.cell img { display: block; }
+</style></head>
+<body><div class="grid">
+<div class="cell">
+  <div class="label">idle</div>
+  <div class="stage" style="width:466px;height:466px">
+    <div style="position:absolute;border-radius:9999px;background:radial-gradient(circle at 50% 50%, #9aa3ff 0%, transparent 64%);opacity:0.105;inset:-55.919999999999995px;filter:blur(130.48000000000002px)"></div>
+    <div class="agent-orb" style="--bg:#000;--c1:#bec2ff;--c2:#9aa3ff;--c3:#7480f1;--c4:#b3a6f5;--animation-duration:33.333333333333336s;--drift-duration:15s;--blur-amount:6.989999999999999px;--contrast-amount:3.728;--dot-size:3.728px;--mask-radius:25%;--rim:27.959999999999997px;--shadow-spread:3.728px;width:466px;height:466px;filter:saturate(0.75) hue-rotate(0deg);transform:scale(0.94)"><div class="agent-orb-layer agent-orb-sheen"></div><div class="agent-orb-layer agent-orb-rim"></div></div>
+  </div>
+</div>
+<div class="cell">
+  <div class="label">idle (port)</div>
+  <img src="build/obk_orb/idle.png" width=466>
+</div>
+<div class="cell">
+  <div class="label">listening</div>
+  <div class="stage" style="width:466px;height:466px">
+    <div style="position:absolute;border-radius:9999px;background:radial-gradient(circle at 50% 50%, #9aa3ff 0%, transparent 64%);opacity:0.42;inset:-55.919999999999995px;filter:blur(130.48000000000002px)"></div>
+    <div class="agent-orb" style="--bg:#000;--c1:#bec2ff;--c2:#9aa3ff;--c3:#7480f1;--c4:#b3a6f5;--animation-duration:20s;--drift-duration:12s;--blur-amount:6.989999999999999px;--contrast-amount:3.728;--dot-size:3.728px;--mask-radius:25%;--rim:27.959999999999997px;--shadow-spread:3.728px;width:466px;height:466px;filter:saturate(1.05) hue-rotate(0deg);transform:scale(1.06)"><div class="agent-orb-layer agent-orb-sheen"></div><div class="agent-orb-layer agent-orb-rim"></div></div>
+  </div>
+</div>
+<div class="cell">
+  <div class="label">listening (port)</div>
+  <img src="build/obk_orb/listening.png" width=466>
+</div>
+<div class="cell">
+  <div class="label">thinking</div>
+  <div class="stage" style="width:466px;height:466px">
+    <div style="position:absolute;border-radius:9999px;background:radial-gradient(circle at 50% 50%, #9aa3ff 0%, transparent 64%);opacity:0.24499999999999997;inset:-55.919999999999995px;filter:blur(130.48000000000002px)"></div>
+    <div class="agent-orb" style="--bg:#000;--c1:#bec2ff;--c2:#9aa3ff;--c3:#7480f1;--c4:#b3a6f5;--animation-duration:8.333333333333334s;--drift-duration:7.0588235294117645s;--blur-amount:6.989999999999999px;--contrast-amount:3.728;--dot-size:3.728px;--mask-radius:25%;--rim:27.959999999999997px;--shadow-spread:3.728px;width:466px;height:466px;filter:saturate(1) hue-rotate(18deg);transform:scale(1)"><div class="agent-orb-layer agent-orb-sheen"></div><div class="agent-orb-layer agent-orb-rim"></div></div>
+  </div>
+</div>
+<div class="cell">
+  <div class="label">thinking (port)</div>
+  <img src="build/obk_orb/thinking.png" width=466>
+</div>
+<div class="cell">
+  <div class="label">streaming</div>
+  <div class="stage" style="width:466px;height:466px">
+    <div style="position:absolute;border-radius:9999px;background:radial-gradient(circle at 50% 50%, #9aa3ff 0%, transparent 64%);opacity:0.315;inset:-55.919999999999995px;filter:blur(130.48000000000002px)"></div>
+    <div class="agent-orb" style="--bg:#000;--c1:#bec2ff;--c2:#9aa3ff;--c3:#7480f1;--c4:#b3a6f5;--animation-duration:14.285714285714286s;--drift-duration:10s;--blur-amount:6.989999999999999px;--contrast-amount:3.728;--dot-size:3.728px;--mask-radius:25%;--rim:27.959999999999997px;--shadow-spread:3.728px;width:466px;height:466px;filter:saturate(1) hue-rotate(-10deg);transform:scale(1.02)"><div class="agent-orb-layer agent-orb-sheen"></div><div class="agent-orb-layer agent-orb-rim"></div></div>
+  </div>
+</div>
+<div class="cell">
+  <div class="label">streaming (port)</div>
+  <img src="build/obk_orb/streaming.png" width=466>
+</div>
+<div class="cell">
+  <div class="label">done</div>
+  <div class="stage" style="width:466px;height:466px">
+    <div style="position:absolute;border-radius:9999px;background:radial-gradient(circle at 50% 50%, #9aa3ff 0%, transparent 64%);opacity:0.48999999999999994;inset:-55.919999999999995px;filter:blur(130.48000000000002px)"></div>
+    <div class="agent-orb" style="--bg:#000;--c1:#bec2ff;--c2:#9aa3ff;--c3:#7480f1;--c4:#b3a6f5;--animation-duration:25s;--drift-duration:13.333333333333332s;--blur-amount:6.989999999999999px;--contrast-amount:3.728;--dot-size:3.728px;--mask-radius:25%;--rim:27.959999999999997px;--shadow-spread:3.728px;width:466px;height:466px;filter:saturate(1) hue-rotate(0deg);transform:scale(1.1)"><div class="agent-orb-layer agent-orb-sheen"></div><div class="agent-orb-layer agent-orb-rim"></div></div>
+  </div>
+</div>
+<div class="cell">
+  <div class="label">done (port)</div>
+  <img src="build/obk_orb/done.png" width=466>
+</div>
+<div class="cell">
+  <div class="label">error</div>
+  <div class="stage" style="width:466px;height:466px">
+    <div style="position:absolute;border-radius:9999px;background:radial-gradient(circle at 50% 50%, #9aa3ff 0%, transparent 64%);opacity:0.175;inset:-55.919999999999995px;filter:blur(130.48000000000002px)"></div>
+    <div class="agent-orb" style="--bg:#000;--c1:#bec2ff;--c2:#9aa3ff;--c3:#7480f1;--c4:#b3a6f5;--animation-duration:20s;--drift-duration:12s;--blur-amount:6.989999999999999px;--contrast-amount:3.728;--dot-size:3.728px;--mask-radius:25%;--rim:27.959999999999997px;--shadow-spread:3.728px;width:466px;height:466px;filter:saturate(0.3) hue-rotate(0deg);transform:scale(0.96)"><div class="agent-orb-layer agent-orb-sheen"></div><div class="agent-orb-layer agent-orb-rim"></div></div>
+  </div>
+</div>
+<div class="cell">
+  <div class="label">error (port)</div>
+  <img src="build/obk_orb/error.png" width=466>
+</div>
+</div></body></html>
