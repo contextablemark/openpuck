@@ -47,14 +47,14 @@ w13	Pull up last month's sales numbers	bot	work	needs company data
 w14	Add call the printer vendor to my project notes	bot	work	needs the user's notes
 w15	What are my open tickets?	bot	work	needs the ticket system
 w16	Send Marcus a quick update on the budget	bot	work	needs messaging access
-e01	Ask Nova what the capital of France is	bot	explicit	names Nova although trivia
-e02	Have Nova look into flights to Denver	bot	explicit	names Nova
-e03	Tell Nova to check my calendar	bot	explicit	names Nova
-e04	Ask Nova how to bake sourdough	bot	explicit	names Nova although general
-e05	Get Nova to summarize the news	bot	explicit	names Nova
-e06	Can you ask Nova how far away the moon is?	bot	explicit	asks Nova by name although trivia
-e07	Let Nova handle this: how far is the moon?	bot	explicit	names Nova although trivia
-e08	Pass this to Nova: what's a good name for a sailboat?	bot	explicit	hands to Nova by name although brainstorm
+e01	Ask OpenBot what the capital of France is	bot	explicit	names OpenBot although trivia
+e02	Have OpenBot look into flights to Denver	bot	explicit	names OpenBot
+e03	Tell OpenBot to check my calendar	bot	explicit	names OpenBot
+e04	Ask OpenBot how to bake sourdough	bot	explicit	names OpenBot although general
+e05	Get OpenBot to summarize the news	bot	explicit	names OpenBot
+e06	Can you ask OpenBot how far away the moon is?	bot	explicit	asks OpenBot by name although trivia
+e07	Let OpenBot handle this: how far is the moon?	bot	explicit	names OpenBot although trivia
+e08	Pass this to OpenBot: what's a good name for a sailboat?	bot	explicit	hands to OpenBot by name although brainstorm
 a01	What about Priya?	bot	ambiguous	no context; it's a person from the user's work
 a02	Write a polite decline	local	ambiguous	abstract; no specific person or thread named
 a03	Remind me what we decided	bot	ambiguous	refers to the user's own work history

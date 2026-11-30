@@ -12,7 +12,7 @@ list plus `ask_bot`. Nothing is spoken into the agent: the text goes in through
   (`bot` or `local`), `class`, `why`.
 - `settings.device.json` -- the Settings message captured from the device with
   `CONFIG_DEEPGRAM_LOG_WIRE_JSON=y`, `CONFIG_OPENBOT_PERSONA=y` and
-  `CONFIG_AGENT_NAME="Nova"`, with the conversation history erased. It contains
+  the factory agent name, with the conversation history erased. It contains
   no secret.
 - `../routing_test.py` -- the harness. `../routing_test_test.py` tests it.
 
