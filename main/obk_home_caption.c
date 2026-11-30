@@ -6,11 +6,19 @@
  * THE PLAYBACK POSITION. TLM's played= is not it: audio_io's s_played counts
  * bytes put INTO the playback ring, which runs seconds ahead of the speaker.
  * What has left the ring is s_played less what is still in it
- * (audio_io_ring_fill(), the one hook this needs in audio_io.c), and both
- * count the bytes the speaker will actually play: none of a muted turn's,
- * none dropped on a full ring. A sentence's start is s_played when its text
- * arrives. Between the ring and the speaker sit the drain task's 1 kB chunk
- * and the I2S DMA (6 x 240 frames): about 120 ms, LEAD_BYTES.
+ * (audio_io_ring_fill(), a hook in audio_io.c), and both count the bytes the
+ * speaker will actually play: none of a muted turn's, none dropped on a full
+ * ring. A sentence's start is s_played when its text arrives. Between the ring
+ * and the speaker sit the drain task's 1 kB chunk and the I2S DMA (6 x 240
+ * frames): about 120 ms, LEAD_BYTES.
+ *
+ * A MUTED TURN'S TEXT is not kept (audio_io_playback_muted(), the other hook):
+ * after a tap interrupts a turn the server goes on sending the rest of it,
+ * and audio_io drops its audio until the mute is released, so its sentences
+ * would be pinned at a stream position that never moves -- and the next
+ * reply's audio, played from there, would show them first. The test is the
+ * one audio_io_play() makes for the audio arriving with them, so a sentence
+ * is kept exactly when its audio is.
  *
  * THE PIXELS. The line is drawn straight into the face's canvas, after the
  * field, from the font's own 4 bpp glyphs (Montserrat Medium 28, FONT_PANEL_M,
@@ -28,6 +36,7 @@
  */
 #include "obk_home_caption.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -41,6 +50,7 @@
 /* The host's audio counters and lock: the test drives them. */
 void audio_io_stats(uint32_t *played, uint32_t *dropped, uint32_t *captured);
 size_t audio_io_ring_fill(void);
+bool audio_io_playback_muted(void);
 #define CAP_LOCK() ((void)0)
 #define CAP_UNLOCK() ((void)0)
 #else
@@ -63,7 +73,9 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 /* Arriving: queued grew within this. */
 #define ARRIVING_US 300000
 #define FADE_S 0.35f
-/* Inside ring 0 (its inner edge is about 189 px from the centre at R 179). */
+/* A line's width at most, on the 466 px panel: comfortably inside ring 0 at
+ * R 179, whose dots stay 185 px from the centre. Narrower when the rings are
+ * drawn smaller (caption_maxw()). */
 #define MAX_W_466 330
 
 typedef struct {
@@ -248,6 +260,9 @@ void obk_home_caption_text(const char *role, const char *content)
     if (c == NULL || role == NULL || content == NULL || strcmp(role, "assistant") != 0) {
         return;
     }
+    if (audio_io_playback_muted()) {
+        return; /* an interrupted turn's: its audio is being dropped too */
+    }
     uint32_t queued = 0;
     audio_io_stats(&queued, NULL, NULL);
     CAP_LOCK();
@@ -282,6 +297,23 @@ bool obk_home_caption_centre(lv_obj_t *status, const char *word)
 
 /* ---------------- the face's side ---------------- */
 
+/* The widest line whose corners (half of it out from the centre, half the
+ * line box up or down) stay inside the radius ring 0's dots never reach
+ * (obk_home_clear_radius(), from R and the dot scale), less 2 px a side for
+ * glyphs inked past their advance; and no wider than MAX_W_466. Under about
+ * R 163 (at the default dot scale) the rings set it: 240 px at R 120. */
+static int caption_maxw(int w)
+{
+    const int cap = MAX_W_466 * w / 466;
+    const float clear = obk_home_clear_radius();
+    const float hy = (float)FONT_PANEL_M->line_height * 0.5f + 1.0f;
+    if (!(clear > hy)) {
+        return cap;
+    }
+    const int fit = 2 * ((int)sqrtf(clear * clear - hy * hy) - 2);
+    return fit < cap ? fit : cap;
+}
+
 esp_err_t obk_home_caption_init(int w, int h)
 {
     if (s_c != NULL) {
@@ -300,7 +332,7 @@ esp_err_t obk_home_caption_init(int w, int h)
     c->save_h = save_h;
     c->w = w;
     c->h = h;
-    c->maxw = MAX_W_466 * w / 466;
+    c->maxw = caption_maxw(w);
     obk_cap_reader_init(&c->rd);
     s_col_rgb = ~OBK_HOME_CAPTION_RGB; /* differs, so the next line sets it */
     obk_home_caption_set_ink(OBK_HOME_CAPTION_RGB);

@@ -5,7 +5,10 @@
  *   fade      straight from the face, the rings carry on (clock, rotation)
  *             and dim to OPENBOT_HOME_IDLE_GAIN_PCT over 1.5 s on a
  *             smoothstep while the time fades in; the first frame is drawn
- *             whole and nothing of the face's frame is left
+ *             whole and nothing of the face's frame is left; at the build's
+ *             frame period (100 ms, and 200 in a build of its own) the fade
+ *             and the rings run in real time, through a frame up to twice
+ *             late, and a stall is held to twice the period
  *   render    the rings against the float reference (host/obk_home_ref.c) at
  *             the idle gain and the drifted centre, within the parity
  *             tolerances; the time against its own float reference (the
@@ -495,7 +498,8 @@ static void idle_tests(lv_obj_t *canvas)
     snap(canvas);
     obk_home_idle_owner(true, false);
     const obk_home_frame_t *f = iframe(dt, &w);
-    check(f->dim > 0.0f && f->dim < 0.01f, "first frame: the session's gain, barely dimmed", f->dim, 0.004);
+    const double u1 = dt / 1.5, dim1 = IDLE_DIM_WANT * u1 * u1 * (3 - 2 * u1);
+    check(f->dim > 0.0f && fabs(f->dim - dim1) < 1e-4, "first frame: the session's gain, barely dimmed", f->dim, dim1);
     const double want_turn = 0.045 * 84 / 6.2831853 * dt;
     check(fabs(turns(&f->rot[0]) - turns(&f0.rot[0]) - want_turn) < 0.02 * want_turn &&
               fabs(f->t - f0.t - dt) < 1e-3,
@@ -505,18 +509,40 @@ static void idle_tests(lv_obj_t *canvas)
     float last_dim = f->dim;
     int mono = 1;
     double mid = -1;
-    for (int i = 2; i <= 16; i++) {
+    /* At the build's frame period, whatever it is: 0.8 s in, mid-fade, and
+     * 1.6 s in, done. */
+    const int i_mid = (int)lround(0.8 / dt), i_end = (int)lround(1.6 / dt);
+    const obk_home_frame_t fa = *f;
+    for (int i = 2; i <= i_end; i++) {
         f = iframe(dt, &w);
         mono &= f->dim >= last_dim;
         last_dim = f->dim;
-        if (i == 8) {
-            mid = f->dim; /* 0.8 s in: smoothstep(0.8 / 1.5) */
+        if (i == i_mid) {
+            mid = f->dim; /* smoothstep(0.8 / 1.5) */
             idle_right(canvas, &w, lround(f->dim / IDLE_DIM_WANT * 255.0), "mid-fade, the time at the fade's opacity");
         }
     }
-    const double u = 0.8 / 1.5, mid_want = IDLE_DIM_WANT * u * u * (3 - 2 * u);
-    check(mono && fabs(mid - mid_want) < 0.004, "the rings dim on a smoothstep over 1.5 s", mid, mid_want);
+    const double u = i_mid * dt / 1.5, mid_want = IDLE_DIM_WANT * u * u * (3 - 2 * u);
+    char rate[120];
+    snprintf(rate, sizeof rate, "the rings dim on a smoothstep over 1.5 s (frames of %d ms)",
+             CONFIG_OPENBOT_HOME_IDLE_FRAME_MS);
+    check(mono && fabs(mid - mid_want) < 0.004, rate, mid, mid_want);
     check(fabsf(f->dim - IDLE_DIM_WANT) < 1e-6f, "and hold at the idle gain", f->dim, IDLE_DIM_WANT);
+    const double spun = turns(&f->rot[0]) - turns(&fa.rot[0]), spun_want = 0.045 * 84 / 6.2831853 * (i_end - 1) * dt;
+    snprintf(rate, sizeof rate, "ring 0 turned in real time over those %.1f s", (i_end - 1) * dt);
+    check(fabs(spun - spun_want) < 0.02 * spun_want && fabs(f->t - fa.t - (i_end - 1) * dt) < 1e-3, rate, spun,
+          spun_want);
+    /* A frame late by most of a period (jitter), then one twice late: both
+     * in real time; one later still is a stall, held to twice the period. */
+    static const double LATE[3] = { 1.9, 2.0, 5.0 };
+    for (int k = 0; k < 3; k++) {
+        const obk_home_frame_t fb = *f;
+        f = iframe(dt * LATE[k], &w);
+        const double step = fmin(LATE[k], 2.0) * dt;
+        const double got = turns(&f->rot[0]) - turns(&fb.rot[0]), want_t = 0.045 * 84 / 6.2831853 * step;
+        snprintf(rate, sizeof rate, "a frame %.1f periods on: the rings %.2f s on", LATE[k], step);
+        check(fabs(got - want_t) < 0.02 * want_t, rate, got, want_t);
+    }
     check(f->e_ring < 0.01f && f->spec.gain == 0.0f, "energy 0, no spectrum ring", f->e_ring, 0.0);
     idle_right(canvas, &w, 255, "faded in (2:38 PM)");
     double gm, dm;
@@ -597,7 +623,11 @@ static void idle_tests(lv_obj_t *canvas)
         f = iframe(dt, &w);
     }
     obk_home_idle_text_box(&box);
-    check(rings_vs_ref(canvas, f, &box, &gm, &dm), "the drifted rings still within parity's tolerances", dm, TOL_DOT);
+    const int drifted_ok = rings_vs_ref(canvas, f, &box, &gm, &dm);
+    check(drifted_ok, "the drifted rings still within parity's tolerances", dm, TOL_DOT);
+    if (!drifted_ok) {
+        printf("    (gradient max %.3f, dots max %.3f)\n", gm, dm);
+    }
 
     printf("idle (the low-battery mark):\n");
     {

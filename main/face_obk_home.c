@@ -8,6 +8,10 @@
  * while the session is frozen. Its step is capped at 0.1 s, not the web's
  * 0.05: the web draws at 60 Hz, so its cap never binds in steady state, but
  * at the puck's 15-25 fps 0.05 would slow every motion by up to a quarter.
+ * The idle clock's step is capped at twice its frame period instead
+ * (IDLE_DT_CAP_S), so at any CONFIG_OPENBOT_HOME_IDLE_FRAME_MS, and through
+ * a frame's jitter, the rings turn and the fade runs in real time; only a
+ * stall is slowed.
  *
  * THE INTRO (uIntro, 0 to 1 over 1.3 s): the field fades and grows in, then
  * each ring draws itself from the top round both sides, inner ring first. It
@@ -56,8 +60,9 @@
  * ASLEEP (CONFIG_OPENBOT_HOME_IDLE_CLOCK) ui.c's clock screen calls
  * obk_home_idle_frame() in place of the stock orb clock's painter, and this
  * draws the idle clock (obk_home_idle.h): the same rings, carrying on with
- * the same clock, rotation and energy (which falls to 0, the session being
- * over), at CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT of their alpha, their centre
+ * the same clock, rotation and energy (which eases to 0: the idle clock
+ * follows no voice, even swiped up over a live session), at
+ * CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT of their alpha, their centre
  * drifting round the stock clock's 3 px Lissajous against burn-in, and the
  * time in the middle, in the caption's colour; of the stock status row only
  * a low-battery mark, while the battery is low and not charging. No spectrum
@@ -66,9 +71,12 @@
  * as the time comes up; from anything else (the stopwatch, a ring) it starts
  * dim. The canvas is cleared once on the way in (whatever ui.c's overlays
  * left on it goes) and once on the way out, and the first frame each way is
- * drawn whole. Waking into a session plays the intro as it always has: the
- * idle clock only shows while the session is stopped, and the face's own
- * stopped-to-live edge restarts it.
+ * drawn whole. The idle clock shows while the puck sleeps, the session
+ * stopped, and whenever the clock is swiped up, over a live session too.
+ * Waking into a session plays the intro as it always has, the face's own
+ * stopped-to-live edge restarting it; back from a clock swiped up over a live
+ * session there is no such edge and no intro, the face's first frame simply
+ * drawn whole.
  */
 
 #include <math.h>
@@ -134,6 +142,10 @@ static uint32_t caption_ink(uint32_t tint)
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK
 /* Falling asleep: the rings dim and the time comes up over this long. */
 #define IDLE_FADE_S 1.5f
+/* The idle clock's step at most: twice its frame period, so a late frame
+ * keeps the rings and the fade in real time (DT_CAP_S would slow them once the
+ * period passes 100 ms, and through jitter at 100 ms itself). */
+#define IDLE_DT_CAP_S (2.0f * (float)CONFIG_OPENBOT_HOME_IDLE_FRAME_MS / 1000.0f)
 /* How much of the rings' alpha the idle clock takes away, once faded. */
 #define IDLE_DIM (1.0f - CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT / 100.0f)
 /* The stock clock's burn-in drift (ui_clock.c): a 3 px Lissajous, 17 minutes
@@ -555,7 +567,7 @@ bool obk_home_idle_frame(const ui_clock_state_t *st)
     s_last_us = clock_us;
     d_us = d_us < 0 ? 0 : d_us;
     float dt = (float)d_us * 1e-6f;
-    dt = dt > DT_CAP_S ? DT_CAP_S : dt;
+    dt = dt > IDLE_DT_CAP_S ? IDLE_DT_CAP_S : dt;
 
     s_intro += dt / INTRO_S;
     s_intro = s_intro > 1.0f ? 1.0f : s_intro;

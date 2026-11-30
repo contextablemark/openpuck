@@ -6,7 +6,10 @@
  * through the real glyphs and a model of the playback ring: shown at
  * playback not arrival, the user's words never, cleared at once by a flush or
  * by listening, faded when the ring runs dry, nothing left behind, only its
- * own box invalidated, and the status label's centre handed back.
+ * own box invalidated, and the status label's centre handed back; an
+ * interrupted turn's text (arriving while the playback is muted) never
+ * shown, not even ahead of the next reply; and a long line inside ring 0 at
+ * the build's R.
  * Drives main/face_obk_home.c through ui_face_t with made-up frames and reads
  * back what it handed obk_home_draw. Host only; run by host/obk_home.sh.
  */
@@ -19,10 +22,17 @@
 #include "ui_face.h"
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
 #include "obk_home_caption.h"
+#include "ui_fonts.h"
 #endif
 
-/* The playback ring, as the caption reads it (audio_io.c on the device). */
+/* The playback ring, as the caption reads it (audio_io.c on the device), and
+ * the interrupted turn's mute. */
 static uint32_t s_queued, s_fill;
+static bool s_muted;
+bool audio_io_playback_muted(void)
+{
+    return s_muted;
+}
 void audio_io_stats(uint32_t *played, uint32_t *dropped, uint32_t *captured)
 {
     if (played) *played = s_queued;
@@ -244,6 +254,112 @@ static void caption_tests(lv_obj_t *canvas, double dt)
 #include "obk_home_idle_test.h"
 #endif
 
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+/* After the idle clock, so as not to move the clock it runs at. */
+static void muted_turn_tests(double dt)
+{
+    const uint32_t per_frame = (uint32_t)(32000 * dt);
+    lv_obj_t *canvas = s_ctx.canvas;
+    lv_obj_t *status = lvgl_fake_canvas(4, 4);
+    s_ctx.stopped = false;
+    s_ctx.frozen = false;
+    s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
+    s_ctx.source = UI_SRC_AGENT;
+    s_fill = 0;
+    frames(30, dt);
+
+    /* A tap interrupts a turn: the ring is flushed and the rest of the turn's
+     * audio dropped while the mute holds, but its text keeps coming. Then the
+     * turn ends (the mute released, no flush) and the agent speaks again,
+     * its audio a little ahead of its text. Nothing of the interrupted turn
+     * may show: the first line up is the new reply's, once its audio plays. */
+    obk_home_caption_centre(status, "speaking");
+    obk_home_caption_text("assistant", "This answer gets interrupted.");
+    s_queued += 30000;
+    s_fill += 30000 - 3 * per_frame;
+    frame(dt);
+    obk_home_caption_centre(status, "speaking");
+    check(CAP(canvas) > 0, "a reply playing", CAP(canvas), 1);
+    obk_home_caption_flush(); /* the tap */
+    s_fill = 0;
+    s_muted = true;
+    frame(dt);
+    obk_home_caption_text("assistant", "The rest of the interrupted answer."); /* its audio dropped */
+    frames(3, dt);
+    check(ALL(canvas) == 0, "interrupted: off at once, the rest of the turn not shown", ALL(canvas), 0);
+    s_muted = false; /* the turn done */
+    const uint32_t at = s_queued;
+    s_queued += 8000; /* the next reply's audio, ahead of its text */
+    s_fill += 8000;
+    frame(dt);
+    obk_home_caption_text("assistant", "A new reply.");
+    s_queued += 30000;
+    s_fill += 30000;
+    int early = 0, shown = 0;
+    for (int i = 0; i < 16; i++) {
+        s_fill -= per_frame;
+        frame(dt);
+        obk_home_caption_centre(status, "speaking");
+        const uint32_t drained = s_queued - s_fill - at;
+        early += CAP(canvas) > 0 && drained < 8000 + 3840;
+        shown += CAP(canvas) > 0;
+    }
+    check(early == 0 && shown > 0, "the next reply: nothing until its own audio plays, then its line", early, 0);
+    s_fill = 0;
+    frames(10, dt);
+}
+
+/* A long line stays inside ring 0, at whatever R the build has: its ink's
+ * corners inside the radius the rings' dots never reach (worked out here from
+ * R and the dot scale: ring 0 at R (1 + .03 e) 1.08 (1 - .04 e) less its
+ * jitter, nearest at e = 1, less the biggest dot's reach), and as wide as
+ * that allows, up to 330 px. */
+static void caption_width_tests(double dt)
+{
+    const uint32_t per_frame = (uint32_t)(32000 * dt);
+    lv_obj_t *canvas = s_ctx.canvas;
+    lv_obj_t *status = lvgl_fake_canvas(4, 4);
+    s_ctx.amp = 0.7f; /* a full voice: the rings at their nearest */
+    frames(10, dt);
+    obk_home_caption_text("assistant",
+                          "Tomorrow looks lovely, with sunshine all afternoon and a gentle breeze from the west.");
+    s_queued += 90000;
+    s_fill += 90000 - 3 * per_frame;
+    frame(dt);
+    obk_home_caption_centre(status, "speaking");
+    const uint16_t *want = field_want();
+    const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+    int x0 = 466, y0 = 466, x1 = -1, y1 = -1;
+    for (int y = 0; y < 466; y++) {
+        for (int x = 0; x < 466; x++) {
+            if (px[y * 466 + x] != want[y * 466 + x]) {
+                x0 = x < x0 ? x : x0;
+                y0 = y < y0 ? y : y0;
+                x1 = x > x1 ? x : x1;
+                y1 = y > y1 ? y : y1;
+            }
+        }
+    }
+    const double r0 = CONFIG_OPENBOT_HOME_R_PX, ds = r0 / 200.0 * CONFIG_OPENBOT_HOME_DOT_SCALE_PCT / 100.0;
+    const double clear = r0 * 1.03 * 1.08 * 0.96 - 0.006 * r0 * 1.03 - 3.5 * ds;
+    double far = 0;
+    for (int c = 0; c < 4; c++) {
+        const double cx = (c & 1 ? x1 + 1 : x0) - 233.0, cy = (c & 2 ? y1 + 1 : y0) - 233.0;
+        far = fmax(far, sqrt(cx * cx + cy * cy));
+    }
+    const double hy = FONT_PANEL_M->line_height * 0.5 + 1;
+    const double room = fmin(330.0, 2 * sqrt(clear * clear - hy * hy));
+    printf("  R %d: the line's ink %d px wide, its corners %.1f px out; the rings' dots from %.1f\n",
+           CONFIG_OPENBOT_HOME_R_PX, x1 - x0 + 1, far, clear);
+    check(x1 >= x0 && far < clear, "a long line: its corners inside ring 0's dots", far, clear);
+    check(x1 - x0 + 1 > room - 60, "and as wide as that room allows (bar a word)", x1 - x0 + 1, room);
+    s_fill = 0;
+    s_ctx.amp = 0.0f;
+    frames(10, dt);
+    check(ALL(canvas) == 0, "faded, nothing left", ALL(canvas), 0);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const double dt = 1.0 / 15.0;
@@ -387,6 +503,13 @@ int main(int argc, char **argv)
 
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK
     idle_tests(canvas);
+#endif
+
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    printf("face (an interrupted turn):\n");
+    muted_turn_tests(dt);
+    printf("face (the caption's width):\n");
+    caption_width_tests(dt);
 #endif
 
     printf("face %s\n", s_fail ? "FAILED" : "ok");

@@ -2480,4 +2480,5 @@ void audio_io_stats(uint32_t *played, uint32_t *dropped, uint32_t *captured)
 }
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
 size_t audio_io_ring_fill(void) { return s_ring != NULL ? xStreamBufferBytesAvailable(s_ring) : 0; }   /* openbot-puck hook */
+bool audio_io_playback_muted(void) { return s_play_muted; }   /* openbot-puck hook */
 #endif   /* openbot-puck hook */

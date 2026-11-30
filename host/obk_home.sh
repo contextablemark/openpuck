@@ -28,7 +28,9 @@
 #             ring: shown at playback not arrival, the user's words never,
 #             cleared at once by a flush, by listening or by a frozen session,
 #             faded when the speech ends, nothing left behind, only its own
-#             box invalidated, the centre handed back to the status word
+#             box invalidated, the centre handed back to the status word,
+#             nothing of an interrupted (muted) turn, and its width inside
+#             ring 0 at R 179 and 120
 #   idle      the idle clock (main/obk_home_idle.c, face_obk_home.c's
 #             obk_home_idle_frame): its rings, dimmed and with their centre
 #             drifted, against the reference (idleparity) and incrementally
@@ -40,7 +42,8 @@
 #             next alarm, drift, colour, the low-battery mark (only while low
 #             and not charging, against a float reference, redrawn only when
 #             it changes), waking into a session with the intro, and starting
-#             over the stopwatch or a ring
+#             over the stopwatch or a ring; and at a 200 ms idle frame, the
+#             rings and the fade in real time
 #   caption   the speaking caption's logic (main/obk_caption.c): chunks by
 #             measured width, pacing by bytes, alignment to playback, the last
 #             sentence, barge-in, UTF-8
@@ -73,25 +76,32 @@ cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
     obk_home_tool.c obk_home_ref.c ../main/obk_home_raster.c obk_stubs/lvgl_fake.c -lm
 T=./build/obk_home_tool
 # The face reads its Kconfig values; these are the defaults (obk_stubs's
-# sdkconfig.h is empty). It is built twice: at the defaults, and
+# sdkconfig.h is empty). It is built three times: at the defaults, and
 # as the board runs it (rings only, ring gain 175), which also writes the
-# idle clock's golden frames.
-FACE_CFG="-DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=140 \
+# idle clock's golden frames; and so again at R 120, the rings drawn smaller,
+# for the caption's width and the low-battery mark's place, and with the idle
+# clock drawing every 200 ms, for its rings' and fade's speed.
+FACE_CFG="-DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_DOT_SCALE_PCT=140 \
     -DCONFIG_OPENBOT_HOME_GLOW_GAIN_PCT=100 -DCONFIG_OPENBOT_HOME_ATTACK_HZ=20 \
     -DCONFIG_OPENBOT_HOME_INTRO_ON_SESSION=1 -DCONFIG_OPENBOT_HOME_PHASE_TIMING=1 \
     -DCONFIG_OPENBOT_HOME_LISTEN_SPECTRUM=1 -DCONFIG_OPENBOT_HOME_SPEAK_CAPTION=1 -DCONFIG_OPENBOT_HOME_CAPTION_WHITE_PCT=20 \
-    -DCONFIG_OPENBOT_HOME_IDLE_CLOCK=1 -DCONFIG_OPENBOT_HOME_IDLE_GAIN_PCT=70 -DCONFIG_OPENBOT_HOME_IDLE_FRAME_MS=100"
+    -DCONFIG_OPENBOT_HOME_IDLE_CLOCK=1 -DCONFIG_OPENBOT_HOME_IDLE_GAIN_PCT=70"
 FACE_SRC="obk_home_face_test.c obk_home_ref.c ../main/face_obk_home.c ../main/obk_home_raster.c ../main/obk_caption.c \
     ../main/obk_home_caption.c ../main/obk_home_idle.c ../main/font_panel_28.c ../main/font_panel_18.c \
     ../main/font_clock_52.c ../main/font_clock_15.c ../main/panel_geom.c obk_stubs/lvgl_fake.c"
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
     -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=8 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
+    -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_OPENBOT_HOME_IDLE_FRAME_MS=100 \
     -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_stubs -I../main -I. -o build/obk_home_face_test \
     $FACE_SRC -lm
-cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
-    -DCONFIG_OPENBOT_HOME_GLOW=0 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=175 \
-    -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_stubs -I../main -I. -o build/obk_home_face_board \
-    $FACE_SRC -lm
+for v in r179:179:100 r120:120:100 i200:179:200; do
+    name=${v%%:*} r=${v#*:} ms=${r#*:} r=${r%%:*}
+    cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
+        -DCONFIG_OPENBOT_HOME_GLOW=0 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=175 -DCONFIG_OPENBOT_HOME_R_PX=$r \
+        -DCONFIG_OPENBOT_HOME_IDLE_FRAME_MS=$ms \
+        -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_stubs -I../main -I. -o build/obk_home_face_board_$name \
+        $FACE_SRC -lm
+done
 # And the caption's logic on its own, with a stub font.
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -I../main -o build/obk_caption_test obk_caption_test.c ../main/obk_caption.c
 
@@ -129,7 +139,9 @@ $T --rings --gain 175 --idle seq || fail=1
 $T --stripes 1 --idle seq || fail=1
 $T --scale 200 --rings --idle seq || fail=1
 ./build/obk_home_face_test || fail=1
-./build/obk_home_face_board || fail=1
+./build/obk_home_face_board_r179 || fail=1
+./build/obk_home_face_board_r120 || fail=1
+./build/obk_home_face_board_i200 || fail=1
 ./build/obk_caption_test || fail=1
 
 VARIANTS="glow rings idle"
@@ -138,7 +150,7 @@ for v in $VARIANTS; do
     mkdir -p "$OUT/$v"
     case $v in
     rings) $T --rings states "$OUT/$v" ;;
-    idle) ./build/obk_home_face_board --golden "$OUT/$v" || fail=1 ;;
+    idle) ./build/obk_home_face_board_r179 --golden "$OUT/$v" || fail=1 ;;
     *) $T states "$OUT/$v" ;;
     esac
 done

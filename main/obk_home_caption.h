@@ -23,7 +23,8 @@
 
 /* dg_agent.c, beside its on_conversation_text call: keeps the assistant's
  * sentences, with where their audio starts in the playback stream. Any other
- * role is ignored. (There rather than in main.c's handler: a hook there would
+ * role is ignored, and so is anything arriving while audio_io drops an
+ * interrupted turn's audio (audio_io_playback_muted()). (There rather than in main.c's handler: a hook there would
  * move the line numbers main.c's ESP_ERROR_CHECKs carry.) */
 void obk_home_caption_text(const char *role, const char *content);
 
