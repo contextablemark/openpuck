@@ -2,17 +2,30 @@
  * The openbot_home face's idle clock: what the panel shows while the puck
  * sleeps (or the clock is swiped up) when openbot_home is the face. The
  * face's own rings, dimmer and drifting a few pixels, with the time in their
- * middle, in place of the stock orb clock's look (ui_clock.c). Everything
- * else about the clock screen is ui.c's and unchanged: when it shows, how it
- * wakes, the swipe to the stopwatch, the alarms ringing over it.
+ * middle, in place of the stock orb clock's look (ui_clock.c), whose sphere
+ * and hour and minute rings it does without.
+ *
+ * Of the stock clock's status row it keeps only the warning. In normal
+ * conditions nothing is drawn there: no Wi-Fi bars, no battery percentage,
+ * no charging bolt. While the battery is low (ui_clock_state_t's bat_low, the
+ * threshold at which the stock row turns its gauge's fill to its low-battery
+ * colour) and not charging, a low-battery mark sits where the stock row does:
+ * the stock row's small battery glyph and the percentage, both in that
+ * low-battery colour. It is redrawn only when it appears, goes, or its
+ * percentage changes (and, as the time is, when it drifts a pixel or fades in).
+ *
+ * The rest of the clock screen is ui.c's and unchanged: when it shows, how it
+ * wakes, the swipe to the stopwatch (which keeps the stock status row), the
+ * alarms ringing over it.
  *
  * The rings are face_obk_home.c's, drawn by obk_home_raster.c as in a session
  * (the same rotation carries on, so falling asleep fades rather than cuts).
- * The time is this file's: drawn straight into the face's canvas from the
- * clock's own fonts, after the rings, copied aside and put back the way the
- * speaking caption is (obk_home_caption.c), and redrawn only when what it
- * shows changes: the minute, the next alarm, a pixel of drift, the colour, or
- * its opacity while it fades in.
+ * The time and the mark are this file's: drawn straight into the face's
+ * canvas from the clock's own fonts (and the mark's shapes), after the rings,
+ * copied aside and put back the way the speaking caption is
+ * (obk_home_caption.c), each redrawn only when what it shows changes: for the
+ * time the minute, the next alarm, a pixel of drift, the colour, or its
+ * opacity while it fades in.
  *
  * LVGL task only, like everything the frame timer runs.
  */
@@ -53,6 +66,8 @@ typedef struct {
     uint32_t hint;     /* the next-alarm line, 0xRRGGBB */
     uint8_t opa;       /* 0..255; 0 draws nothing */
     int dx, dy;        /* the column's centre, whole pixels off the panel's */
+    int low_pct;       /* the low-battery mark's percentage; -1 for none (the battery
+                        * not low, charging, or not read) */
 } obk_home_idle_text_t;
 
 /* PSRAM for the pixels under the text; w x h is the canvas. */
@@ -61,22 +76,26 @@ esp_err_t obk_home_idle_text_init(int w, int h);
 /* The canvas was cleared: nothing of the text is on it. */
 void obk_home_idle_text_reset(void);
 
-/* Before the rings are drawn: this frame's text and, if it differs from what
- * is on the canvas, put back what was under the old. */
+/* Before the rings are drawn: this frame's text and mark and, for each that
+ * differs from what is on the canvas, put back what was under the old. */
 void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t);
 
-/* After the rings: draw the text if it is not on the canvas, and invalidate
- * the one box that changed, if any. */
+/* After the rings: draw the text and the mark where they are not on the
+ * canvas, and invalidate the boxes that changed (each its own area). */
 void obk_home_idle_text_after(lv_obj_t *canvas);
 
 typedef struct {
     uint32_t us;     /* before + after */
     uint32_t px;     /* pixels blended and put back */
     uint32_t inv_px; /* invalidated */
-    uint32_t areas;  /* 0 or 1 */
+    uint32_t areas;  /* 0, 1 or 2: the time's box, the mark's */
 } obk_home_idle_stats_t;
 
 void obk_home_idle_text_last_stats(obk_home_idle_stats_t *s);
 
 /* The box the text covers on the canvas, inclusive; false when none is. */
 bool obk_home_idle_text_box(lv_area_t *a);
+
+/* The box the low-battery mark covers on the canvas, inclusive; false when
+ * it is not up. */
+bool obk_home_idle_mark_box(lv_area_t *a);

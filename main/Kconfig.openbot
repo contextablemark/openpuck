@@ -293,14 +293,22 @@ menu "OpenBot Puck spike (Milestone 1)"
             swiped up) shows the face's own rings, dimmer
             (OPENBOT_HOME_IDLE_GAIN_PCT) and still turning, with the time in
             the middle in the caption's colour, in place of the stock orb
-            clock's look. The time is the stock clock's: 12 or 24-hour as set,
-            AM/PM, and the next alarm. Falling asleep, the rings dim and the
-            time fades in over 1.5 s. Against burn-in the rings and the time
-            drift round the stock clock's 3 px path, 17 minutes across and 23
-            down. Everything else about the clock screen is unchanged: when
-            it shows, how it wakes, the stopwatch and Echo screens a swipe
+            clock's look (its sphere and hour and minute rings). The time is
+            the stock clock's: 12 or 24-hour as set, AM/PM, and the next
+            alarm. Of the stock clock's status row only its warning is kept:
+            nothing is drawn there normally (no Wi-Fi bars, no battery
+            percentage, no charging bolt); while the battery is low (the
+            threshold at which the stock row turns its gauge red) and not
+            charging, a small battery glyph and the percentage show where the
+            stock row sits, in the stock clock's low-battery red, redrawn
+            only when it appears, goes, or the percentage changes. Falling
+            asleep, the rings dim and the time fades in over 1.5 s. Against
+            burn-in the rings, the time and the mark drift round the stock
+            clock's 3 px path, 17 minutes across and 23 down. The rest of the
+            clock screen is unchanged: when it shows, how it wakes, the
+            stopwatch (with the stock status row) and Echo screens a swipe
             away, alarms ringing over it. Off, or with another face, the
-            stock clock shows. About 77 kB of PSRAM once the face is shown.
+            stock clock shows. About 84 kB of PSRAM once the face is shown.
 
     config OPENBOT_HOME_IDLE_GAIN_PCT
         int "Idle clock: ring brightness (percent of a session's)"

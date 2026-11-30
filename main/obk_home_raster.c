@@ -1571,6 +1571,20 @@ bool obk_home_rows_redrawn(int y0, int y1)
     return false;
 }
 
+float obk_home_clear_radius(void)
+{
+    const raster_t *r = s_r;
+    if (r == NULL) {
+        return 0.0f;
+    }
+    /* Ring 0 sits at R (1 + .03 e) 1.08 (1 - .04 e), less a dot's jitter of
+     * up to .006 R (1 + .03 e): nearest at e = 1, 1.0617 r0. Its biggest dot
+     * reaches 3.5 dot_s (size 2.4, edge 1.1), and a pixel whose centre is
+     * inside that reaches half a diagonal further: a pixel more, rounded up. */
+    const float e = 1.0f, R = r->r0 * (1.0f + 0.03f * e);
+    return R * 1.08f * (1.0f - 0.04f * e) - 0.006f * R - 3.5f * r->dot_s - 1.0f;
+}
+
 /* At most this many areas a frame: LVGL keeps 32 for the whole display, and the
  * status label and the overlays drawn after the face take a few. */
 #define MAX_AREAS 26

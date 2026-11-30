@@ -119,6 +119,13 @@ bool obk_home_rows_redrawn(int y0, int y1);
 
 void obk_home_last_stats(obk_home_stats_t *s);
 
+/* The radius, in pixels from the rings' centre, inside which ring 0's dots
+ * never draw once the intro is over, at any energy: where a layer drawn over
+ * the canvas after the field (the caption, the idle clock's text) has to keep
+ * its pixels for the dots to leave it alone. 0 before obk_home_init(). While
+ * the intro grows the field the rings are smaller still. */
+float obk_home_clear_radius(void);
+
 #ifdef OBK_HOST_TEST
 /* The gradient alone as it stands on the canvas, each band from the grid it was
  * last drawn from, black off the glass (NULL with the glow off). */

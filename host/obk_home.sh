@@ -37,8 +37,10 @@
 #             session's rings, the rings and the time each against a float
 #             reference, a minute changing (only the time's box and the dots
 #             invalidated, nothing left of the old time), 24-hour and the
-#             next alarm, drift, colour, waking into a session with the intro,
-#             and starting over the stopwatch or a ring
+#             next alarm, drift, colour, the low-battery mark (only while low
+#             and not charging, against a float reference, redrawn only when
+#             it changes), waking into a session with the intro, and starting
+#             over the stopwatch or a ring
 #   caption   the speaking caption's logic (main/obk_caption.c): chunks by
 #             measured width, pacing by bytes, alignment to playback, the last
 #             sentence, barge-in, UTF-8
@@ -81,7 +83,7 @@ FACE_CFG="-DCONFIG_OPENBOT_HOME_FIELD=1 -DCONFIG_OPENBOT_HOME_R_PX=179 -DCONFIG_
     -DCONFIG_OPENBOT_HOME_IDLE_CLOCK=1 -DCONFIG_OPENBOT_HOME_IDLE_GAIN_PCT=70 -DCONFIG_OPENBOT_HOME_IDLE_FRAME_MS=100"
 FACE_SRC="obk_home_face_test.c obk_home_ref.c ../main/face_obk_home.c ../main/obk_home_raster.c ../main/obk_caption.c \
     ../main/obk_home_caption.c ../main/obk_home_idle.c ../main/font_panel_28.c ../main/font_panel_18.c \
-    ../main/font_clock_52.c ../main/font_clock_15.c obk_stubs/lvgl_fake.c"
+    ../main/font_clock_52.c ../main/font_clock_15.c ../main/panel_geom.c obk_stubs/lvgl_fake.c"
 cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST $FACE_CFG \
     -DCONFIG_OPENBOT_HOME_GLOW=1 -DCONFIG_OPENBOT_HOME_GLOW_STRIPES=8 -DCONFIG_OPENBOT_HOME_RING_GAIN_PCT=100 \
     -DPANEL_SIZE=466 -DLV_LVGL_H_INCLUDE_SIMPLE -Iobk_stubs -I../main -I. -o build/obk_home_face_test \

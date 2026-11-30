@@ -59,7 +59,9 @@
  * the same clock, rotation and energy (which falls to 0, the session being
  * over), at CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT of their alpha, their centre
  * drifting round the stock clock's 3 px Lissajous against burn-in, and the
- * time in the middle, in the caption's colour. No spectrum ring, no caption.
+ * time in the middle, in the caption's colour; of the stock status row only
+ * a low-battery mark, while the battery is low and not charging. No spectrum
+ * ring, no caption.
  * Coming straight from the face it fades over IDLE_FADE_S, the rings dimming
  * as the time comes up; from anything else (the stopwatch, a ring) it starts
  * dim. The canvas is cleared once on the way in (whatever ui.c's overlays
@@ -589,6 +591,10 @@ bool obk_home_idle_frame(const ui_clock_state_t *st)
         .opa = (uint8_t)(k * 255.0f + 0.5f),
         .dx = (int)lroundf(ox),
         .dy = (int)lroundf(oy),
+        /* The stock row's warning alone: low (its red fill) and not charging. */
+        .low_pct = st->bat_valid && st->bat_low && !st->bat_charging
+                       ? (st->bat_percent < 0 ? 0 : st->bat_percent > 100 ? 100 : st->bat_percent)
+                       : -1,
     };
     obk_home_idle_text_before(canvas, &txt);
     const int64_t t_start = esp_timer_get_time();

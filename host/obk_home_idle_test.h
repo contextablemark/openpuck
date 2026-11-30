@@ -12,6 +12,12 @@
  *             stock clock's column laid out again here, each glyph's 4 bpp
  *             coverage blended in float over the field) within one RGB565
  *             step, in the caption's colour for the tint
+ *   battery   the low-battery mark: nothing at a good charge, or low while
+ *             charging, or before a reading; low and not charging, the stock
+ *             row's battery and percentage in its red, where the stock row
+ *             sits, against a float reference (ui_clock.c's rounded boxes
+ *             and coverage, the glyphs); redrawn only when it comes, goes or
+ *             its percentage moves, its own area, nothing of it left after
  *   minute    the same minute redraws nothing of the time; a new minute
  *             redraws only the time's box (and the dots'), nothing left of
  *             the old digits, every changed pixel invalidated; and so for a
@@ -48,6 +54,13 @@ typedef struct {
     uint32_t tint;
 } idle_want_t;
 
+/* The battery as ui.c reports it, for every idle frame from now. */
+typedef struct {
+    bool valid, low, charging;
+    int pct;
+} idle_bat_t;
+static idle_bat_t s_bat;
+
 static ui_clock_state_t s_clk;
 
 /* One idle frame dt seconds after the last, showing w. */
@@ -56,7 +69,10 @@ static const obk_home_frame_t *iframe(double dt, const idle_want_t *w)
     s_now += (int64_t)(dt * 1e6);
     s_clk = (ui_clock_state_t){
         .now_ms = (uint32_t)(s_now / 1000), .hh = w->hh, .mm = w->mm, .h12 = w->h12,
-        .next = w->next ? w->next : "", .tint_rgb = w->tint,
+        .next = w->next ? w->next : "", .tint_rgb = w->tint, .bat_valid = s_bat.valid, .bat_low = s_bat.low,
+        .bat_charging = s_bat.charging, .bat_percent = s_bat.pct,
+        /* What the idle clock must never show, whatever it is. */
+        .sig_valid = true, .sig_bars = 3,
     };
     if (!obk_home_idle_frame(&s_clk)) {
         printf("  obk_home_idle_frame refused\n");
@@ -143,12 +159,102 @@ static int want_lines(const idle_want_t *w, int dx, int dy, double opa, tline_t 
 
 static float s_exp[466 * 466 * 3];
 
+/* ---------------- the low-battery mark's float reference ---------------- */
+
+#define MARK_RED 0xF85044u /* ui_clock.c's COL_LOW */
+
+static int mark_up(void)
+{
+    return s_bat.valid && s_bat.low && !s_bat.charging;
+}
+
+static double rbox_ref(double px, double py, double x0, double y0, double x1, double y1, double rad)
+{
+    const double hx = (x1 - x0) * 0.5 - rad, hy = (y1 - y0) * 0.5 - rad;
+    const double qx = fabs(px - (x0 + x1) * 0.5) - hx, qy = fabs(py - (y0 + y1) * 0.5) - hy;
+    const double ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+    const double in = qx > qy ? qx : qy;
+    return sqrt(ox * ox + oy * oy) + (in < 0 ? in : 0) - rad;
+}
+
+/* A rounded box as ui_clock.c's box() covers it, blended in float into s_exp. */
+static void box_ref(double x0, double y0, double x1, double y1, double rad, double border, double opa)
+{
+    const double C[3] = { ((MARK_RED >> 16) & 0xFF) * 31.0 / 255.0, ((MARK_RED >> 8) & 0xFF) * 63.0 / 255.0,
+                          (MARK_RED & 0xFF) * 31.0 / 255.0 };
+    for (int y = (int)floor(y0) - 1; y <= (int)ceil(y1); y++) {
+        for (int x = (int)floor(x0) - 1; x <= (int)ceil(x1); x++) {
+            double d = rbox_ref(x + 0.5, y + 0.5, x0, y0, x1, y1, rad);
+            if (border > 0) {
+                d = fabs(d + border * 0.5) - border * 0.5;
+            }
+            const double cov = 0.5 - d < 0 ? 0 : 0.5 - d > 1 ? 1 : 0.5 - d;
+            float *e = &s_exp[(y * 466 + x) * 3];
+            for (int ch = 0; ch < 3; ch++) {
+                e[ch] = (float)(e[ch] + (C[ch] - e[ch]) * cov * opa / 255.0);
+            }
+        }
+    }
+}
+
+static int text_w(const lv_font_t *f, const char *s)
+{
+    int width = 0;
+    for (const char *p = s; *p; p++) {
+        lv_font_glyph_dsc_t g;
+        if (lv_font_get_glyph_dsc(f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+            width += g.adv_w;
+        }
+    }
+    return width;
+}
+
+/* Where the mark's row starts: the stock row's place (ui_clock.c: the row
+ * centred, its top 104 px down, on the drift), inside the rings' clear
+ * radius should they reach it (R 179 has them 180 px out; at R 120, 123). */
+static void mark_geom(int dx, int dy, double *x, double *top, char pct[8], int *pct_w)
+{
+    snprintf(pct, 8, "%d%%", s_bat.pct);
+    *pct_w = text_w(FONT_PANEL_S, pct);
+    const double width = 24 + 2 + 2 + 10 + *pct_w;
+    *x = 233 + dx - width * 0.5;
+    *top = 104 + dy;
+    const double r0 = CONFIG_OPENBOT_HOME_R_PX, ds = r0 / 200.0 * CONFIG_OPENBOT_HOME_DOT_SCALE_PCT / 100.0;
+    const double clear = r0 * 1.03 * 1.08 * 0.96 - 0.006 * r0 * 1.03 - 3.5 * ds - 2.0, hw = width * 0.5 + 1;
+    const double lift = sqrt(clear * clear - hw * hw);
+    *top = *top < 233 + dy - lift ? 233 + dy - lift : *top;
+}
+
+/* The mark's shapes into s_exp; its percentage as a text line for want_lines. */
+static int mark_ref(int dx, int dy, double opa, tline_t *line)
+{
+    if (!mark_up()) {
+        return 0;
+    }
+    double x, top;
+    char pct[8];
+    int pct_w;
+    mark_geom(dx, dy, &x, &top, pct, &pct_w);
+    const double mid = top + 10, by = mid - 6;
+    box_ref(x, by, x + 24, by + 12, 3, 2, opa);
+    const double fw = 18.0 * s_bat.pct / 100.0;
+    if (fw > 0) {
+        box_ref(x + 3, by + 3, x + 3 + fw, by + 3 + 6, 1, 0, opa);
+    }
+    box_ref(x + 26, mid - 2.5, x + 28, mid + 2.5, 1, 0, opa);
+    *line = (tline_t){ .f = FONT_PANEL_S, .cx = (int)(x + 28 + 10 + pct_w * 0.5), .cy = (int)mid, .rgb = MARK_RED,
+                       .opa = opa };
+    snprintf(line->s, sizeof line->s, "%s", pct);
+    return 1;
+}
+
 /*
  * The canvas against the field with w's text laid over it in float: the
  * worst RGB565 channel error anywhere, and the ink's box (the pixels any
  * glyph covers). opa is the text's, 0..255.
  */
-static double text_vs_ref(lv_obj_t *canvas, const idle_want_t *w, int dx, int dy, double opa, lv_area_t *ink)
+static double text_vs_ref(lv_obj_t *canvas, const idle_want_t *w, int dx, int dy, double opa, lv_area_t *ink,
+                          lv_area_t *mark_ink)
 {
     const uint16_t *base = field_want();
     for (int i = 0; i < 466 * 466; i++) {
@@ -156,11 +262,16 @@ static double text_vs_ref(lv_obj_t *canvas, const idle_want_t *w, int dx, int dy
         s_exp[i * 3 + 1] = (float)((base[i] >> 5) & 0x3F);
         s_exp[i * 3 + 2] = (float)(base[i] & 0x1F);
     }
-    tline_t ls[3];
-    const int n = want_lines(w, dx, dy, opa, ls);
+    tline_t ls[4];
+    const int n_time = want_lines(w, dx, dy, opa, ls);
+    const int n = n_time + mark_ref(dx, dy, opa, &ls[n_time]);
     *ink = (lv_area_t){ 466, 466, -1, -1 };
+    *mark_ink = (lv_area_t){ 466, 466, -1, -1 };
     for (int i = 0; i < n; i++) {
         const tline_t *l = &ls[i];
+        if (i == n_time) {
+            ink = mark_ink; /* the percentage's ink is the mark's */
+        }
         const lv_font_fmt_txt_dsc_t *fd = l->f->dsc;
         int width = 0, chars = 0;
         for (const char *p = l->s; *p; p++) {
@@ -317,23 +428,48 @@ static int whole_invalidated(void)
     return u.x1 == 0 && u.y1 == 0 && u.x2 == 465 && u.y2 == 465;
 }
 
+static int inside(const lv_area_t *in, const lv_area_t *box)
+{
+    return in->x1 >= box->x1 && in->x2 <= box->x2 && in->y1 >= box->y1 && in->y2 <= box->y2;
+}
+
+/* Pixels off the field outside the time's box and the mark's (each if up). */
+static int off_field_outside(lv_obj_t *canvas, const lv_area_t *box, const lv_area_t *mbox)
+{
+    const uint16_t *want = field_want();
+    const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+    int n = 0;
+    for (int y = 0; y < 466; y++) {
+        for (int x = 0; x < 466; x++) {
+            const lv_area_t p = { x, y, x, y };
+            if ((box != NULL && inside(&p, box)) || (mbox != NULL && inside(&p, mbox))) {
+                continue;
+            }
+            n += px[y * 466 + x] != want[y * 466 + x];
+        }
+    }
+    return n;
+}
+
 /* The idle frame on the canvas is right: the field alone outside the time's
- * box, the time to its reference inside. */
+ * box and the mark's, the time and the mark (or none) to their reference. */
 static int idle_right(lv_obj_t *canvas, const idle_want_t *w, double opa, const char *what)
 {
-    lv_area_t box, ink;
-    const int has = obk_home_idle_text_box(&box);
+    lv_area_t box, mbox, ink, mink;
+    const int has = obk_home_idle_text_box(&box), mhas = obk_home_idle_mark_box(&mbox);
     float ox, oy;
     drift(s_clk.now_ms, &ox, &oy);
-    const double err = text_vs_ref(canvas, w, (int)lroundf(ox), (int)lroundf(oy), opa, &ink);
-    const int outside = not_field_but(canvas, 0, 0, 465, 465, has ? &box : NULL);
-    const int ok = has && outside == 0 && err <= TOL_TEXT && ink.x1 >= box.x1 && ink.x2 <= box.x2 &&
-                   ink.y1 >= box.y1 && ink.y2 <= box.y2;
+    const double err = text_vs_ref(canvas, w, (int)lroundf(ox), (int)lroundf(oy), opa, &ink, &mink);
+    const int outside = off_field_outside(canvas, has ? &box : NULL, mhas ? &mbox : NULL);
+    const int mark_ok = mark_up() && opa > 0 ? mhas && mink.x2 >= 0 && inside(&mink, &mbox) : !mhas;
+    const int ok = has && outside == 0 && err <= TOL_TEXT && inside(&ink, &box) && mark_ok;
     char line[160];
-    snprintf(line, sizeof line, "%s: field elsewhere, time to its reference", what);
+    snprintf(line, sizeof line, "%s: field elsewhere, time%s to its reference", what,
+             mark_up() ? " and low-battery mark" : "");
     check(ok, line, err, TOL_TEXT);
     if (!ok) {
-        printf("    (%d px off the field outside the box; box %s)\n", outside, has ? "drawn" : "MISSING");
+        printf("    (%d px off the field outside the boxes; box %s, mark %s)\n", outside, has ? "drawn" : "MISSING",
+               mhas ? "drawn" : "none");
     }
     return ok;
 }
@@ -463,6 +599,81 @@ static void idle_tests(lv_obj_t *canvas)
     obk_home_idle_text_box(&box);
     check(rings_vs_ref(canvas, f, &box, &gm, &dm), "the drifted rings still within parity's tolerances", dm, TOL_DOT);
 
+    printf("idle (the low-battery mark):\n");
+    {
+        static const struct {
+            const char *what;
+            bool valid, low, charging;
+            int bat;
+            int up;     /* the mark is on the canvas after */
+            int areas;  /* the idle text's areas that frame */
+        } B[] = {
+            { "a good charge: no mark (nor Wi-Fi bars, nor a percentage)", true, false, false, 64, 0, 0 },
+            { "low (14%), not charging: the mark", true, true, false, 14, 1, 1 },
+            { "the same: not touched", true, true, false, 14, 1, 0 },
+            { "13%: the mark again, its box alone", true, true, false, 13, 1, 1 },
+            { "low but charging: no mark, nothing of it left", true, true, true, 13, 0, 1 },
+            { "unplugged, still low (9%): back", true, true, false, 9, 1, 1 },
+            { "no reading: gone", false, true, false, 9, 0, 1 },
+            { "low again (9%)", true, true, false, 9, 1, 1 },
+            { "charged past the threshold, unplugged: gone", true, false, false, 31, 0, 1 },
+        };
+        for (size_t k = 0; k < sizeof B / sizeof B[0]; k++) {
+            s_bat = (idle_bat_t){ B[k].valid, B[k].low, B[k].charging, B[k].bat };
+            lv_area_t tb0, tb1, mb0 = { 0 }, mb1 = { 0 };
+            obk_home_idle_text_box(&tb0);
+            const int was = obk_home_idle_mark_box(&mb0);
+            snap(canvas);
+            iframe(dt, &w);
+            obk_home_idle_text_last_stats(&is);
+            obk_home_idle_text_box(&tb1);
+            const int up = obk_home_idle_mark_box(&mb1);
+            const lv_area_t *a;
+            const int na = lvgl_fake_areas(&a);
+            /* With the glow, a stripe redrawn under the time or the mark redraws
+             * that too (each its own area); otherwise the time is not touched. */
+            const int t_under = obk_home_rows_redrawn(tb1.y1, tb1.y2);
+            const int m_area = B[k].areas || (was && up && obk_home_rows_redrawn(mb1.y1, mb1.y2));
+            const int want_areas = m_area + t_under;
+            /* The mark's area, when there is one, is the last, after the dots'
+             * and the time's; it covers its old box and its new one. */
+            const lv_area_t *ma = na > 0 ? &a[na - 1] : NULL;
+            const int covers = !m_area ||
+                               (ma && (!was || inside(&mb0, ma)) && (!up || inside(&mb1, ma)) && !inside(&tb1, ma));
+            char line[200];
+            snprintf(line, sizeof line, "%s: %s, %d area(s) of its own", B[k].what, B[k].up ? "up" : "none",
+                     B[k].areas);
+            check(up == B[k].up && (int)is.areas == want_areas && (want_areas > 0 || is.px == 0) && covers &&
+                      memcmp(&tb0, &tb1, sizeof tb0) == 0,
+                  line, is.areas, want_areas);
+            snprintf(line, sizeof line, "%s: every changed pixel invalidated", B[k].what);
+            check(uncovered(canvas) == 0, line, uncovered(canvas), 0);
+            idle_right(canvas, &w, 255, B[k].what);
+            if (up && k == 1) {
+                /* Where the stock row sits: its top 104 px down (and the drift),
+                 * clear of the time; and inside the rings' clear radius. */
+                float ox, oy;
+                drift(s_clk.now_ms, &ox, &oy);
+                double x, top;
+                char pct[8];
+                int pw;
+                mark_geom((int)lroundf(ox), (int)lroundf(oy), &x, &top, pct, &pw);
+                const double r0 = CONFIG_OPENBOT_HOME_R_PX;
+                const double clear = r0 * 1.03 * 1.08 * 0.96 - 0.006 * r0 * 1.03 -
+                                     3.5 * r0 / 200.0 * CONFIG_OPENBOT_HOME_DOT_SCALE_PCT / 100.0;
+                double far = 0;
+                for (int c = 0; c < 4; c++) {
+                    const double cx = (c & 1 ? mb1.x2 + 1 : mb1.x1) - 233.0 - ox;
+                    const double cy = (c & 2 ? mb1.y2 + 1 : mb1.y1) - 233.0 - oy;
+                    far = fmax(far, sqrt(cx * cx + cy * cy));
+                }
+                check((r0 < 150 || fabs(top - (104 + lroundf(oy))) < 1e-9) && mb1.y2 < tb1.y1 && far < clear,
+                      "the mark: the stock row's place, above the time, clear of the rings", far, clear);
+            }
+        }
+        s_bat = (idle_bat_t){ 0 };
+    }
+
     printf("idle (waking into a session):\n");
     obk_home_idle_owner(false, false);
     s_ctx.stopped = false;
@@ -540,10 +751,13 @@ static int idle_golden(lv_obj_t *canvas, const char *dir)
         const char *name;
         idle_want_t w;
         uint32_t at_s; /* the frame clock, for the drift */
+        idle_bat_t bat;
     } G[] = {
-        { "idle_time_1438_fuchsia", { 14, 38, true, "", TINT_FUCHSIA }, 95 },
-        { "idle_time_2152_alarm_glass", { 21, 52, false, "alarm Wed 07:30", TINT_GLASS }, 700 },
-        { "idle_time_0905_alarm_fuchsia", { 9, 5, true, "alarm 7:30 AM", TINT_FUCHSIA }, 1900 },
+        { "idle_time_1438_fuchsia", { 14, 38, true, "", TINT_FUCHSIA }, 95, { true, false, false, 64 } },
+        { "idle_time_2152_alarm_glass", { 21, 52, false, "alarm Wed 07:30", TINT_GLASS }, 700, { false, false, false, 0 } },
+        { "idle_time_0905_alarm_fuchsia", { 9, 5, true, "alarm 7:30 AM", TINT_FUCHSIA }, 1900, { true, true, true, 12 } },
+        { "idle_time_1438_low_fuchsia", { 14, 38, true, "", TINT_FUCHSIA }, 95, { true, true, false, 9 } },
+        { "idle_time_2152_alarm_low_glass", { 21, 52, false, "alarm Wed 07:30", TINT_GLASS }, 700, { true, true, false, 14 } },
     };
     int rc = 0;
     for (size_t g = 0; g < sizeof G / sizeof G[0] && rc == 0; g++) {
@@ -554,6 +768,7 @@ static int idle_golden(lv_obj_t *canvas, const char *dir)
         s_ctx.behaviour = UI_BEHAVIOUR_DISCONNECTED;
         frames(30, 1.0 / 15.0);
         s_now = (int64_t)G[g].at_s * 1000000 - 2000000;
+        s_bat = G[g].bat;
         obk_home_idle_owner(true, false);
         for (int i = 0; i < 20; i++) {
             iframe(0.1, &G[g].w);
@@ -562,6 +777,7 @@ static int idle_golden(lv_obj_t *canvas, const char *dir)
         snprintf(path, sizeof path, "%s/%s.rgb", dir, G[g].name);
         rc = write_canvas(canvas, path);
     }
+    s_bat = (idle_bat_t){ 0 };
     return rc;
 }
 

@@ -1,14 +1,28 @@
 /*
  * The openbot_home idle clock's time: the digits, AM/PM in 12-hour time, and
- * the next alarm, in the middle of the face's rings. See obk_home_idle.h.
+ * the next alarm, in the middle of the face's rings, and the low-battery mark
+ * above them. See obk_home_idle.h.
  *
  * THE LAYOUT is the stock orb clock's (ui_clock.c's paint), in its fonts, all
  * already in flash: the digits in FONT_CLOCK_DIGITS (Montserrat Medium 52 on
  * this panel), "2:38" in 12-hour time and "14:38" in 24, AM/PM under them in
  * FONT_CLOCK_AMPM with the same spacing, and the next alarm under those. That
  * line is FONT_PANEL_S (18) rather than the stock FONT_SMALL (14, LVGL's
- * built-in Montserrat), which this file could not read glyph by glyph on the
- * host. The column is centred on the panel plus the drift, in whole pixels.
+ * built-in Montserrat, which the host tests have no copy of to read glyph by
+ * glyph). The column is centred on the panel plus the drift, in whole pixels.
+ *
+ * THE LOW-BATTERY MARK is the stock clock's status row cut down to its warning
+ * (ui_clock.c's status_row()): only while the battery is low (its bat_low,
+ * the threshold that turns the stock gauge's fill red) and not charging, its
+ * battery glyph and percentage, laid out as the stock row lays them out with
+ * no Wi-Fi glyph before them and no bolt after, all in its low-battery red
+ * (COL_LOW). Never anything else: no Wi-Fi bars, no percentage at a good
+ * charge, no bolt. Where the stock row sits, 104 px from the top on the drift
+ * (unless the rings are drawn smaller than R 179 has them and reach that far:
+ * then just inside their clear radius). The glyph's rounded boxes are the
+ * stock clock's signed distances through the same coverage ramp, blended as
+ * it blends; the percentage is FONT_PANEL_S, as the alarm line is, for the
+ * same reason.
  *
  * THE PIXELS go straight into the canvas from the fonts' 4 bpp glyphs, as the
  * speaking caption's do: not through an LVGL layer, whose finish invalidates
@@ -18,10 +32,14 @@
  * dots' own copy-aside erase (drawn after them, erased before them). Only its
  * own box is invalidated, and only on a frame where it changes or the field
  * redrew rows under it (the glow's stripes; never with the rings alone, whose
- * inner edge is about 190 px from the centre and the text's corners under 90).
+ * inner edge is about 180 px from the centre at R 179, the text's corners
+ * under 105 and the mark's under 145). The mark is a second box, copied aside,
+ * put back and invalidated on its own: it changes when it appears, goes, its
+ * percentage changes, or (as the time does) it drifts a pixel or fades in.
  */
 #include "obk_home_idle.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -29,6 +47,7 @@
 #include "esp_timer.h"
 
 #include "obk_home_raster.h"
+#include "panel_geom.h"
 #include "ui_fonts.h"
 #include "ui_scale.h"
 
@@ -47,6 +66,26 @@
 #define SAVE_H PX(128)
 
 #define LINES 3
+
+/* The low-battery mark: the stock status row's battery (ui_clock.c), in its
+ * low-battery red. */
+#define COL_LOW 0xF85044
+#define STATUS_TOP PX(104) /* the row's top edge */
+#define STATUS_H PX(20)
+#define STATUS_GAP PX(10)
+#define BAT_W PX(24) /* body, outline included */
+#define BAT_H PX(12)
+#define BAT_BORDER PX(2)
+#define BAT_RADIUS PX(3)
+#define BAT_FILL_MAX PX(18) /* fill width at 100 % */
+#define BAT_FILL_H PX(6)
+#define BAT_NUB_GAP PX(2)
+#define BAT_NUB_W PX(2)
+#define BAT_NUB_H PX(5)
+/* Its copy-aside: wider than the glyph and "100%" (about 80 px), taller than
+ * the row. */
+#define MARK_W PX(120)
+#define MARK_H PX(28)
 
 typedef struct {
     int16_t x0, y0, x1, y1;
@@ -69,11 +108,21 @@ typedef struct {
     uint8_t opa;
 } line_t;
 
+/* What the low-battery mark shows. Zeroed before it is filled. */
+typedef struct {
+    bool on;
+    int16_t pct;
+    uint8_t opa;
+    int16_t dx, dy;
+} mark_t;
+
 /* PSRAM, with the pixels: the two texts are 120 bytes internal RAM need not
  * hold. */
 typedef struct {
     shown_t want;  /* this frame's */
     shown_t shown; /* on the canvas, over s_box, while s_drawn */
+    mark_t mwant, mshown; /* the same for the mark, over s_mbox, while s_mdrawn */
+    uint16_t msave[MARK_W * MARK_H];
     uint16_t save[]; /* SAVE_W x SAVE_H */
 } idle_t;
 
@@ -84,6 +133,9 @@ static int s_w, s_h;
 static bool s_drawn;
 static box_t s_box;
 static box_t s_inv;    /* this frame's box to invalidate; empty x0 > x1 */
+static bool s_mdrawn;  /* the same three for the mark */
+static box_t s_mbox;
+static box_t s_minv;
 static int64_t s_t0;
 static obk_home_idle_stats_t s_st;
 
@@ -259,36 +311,163 @@ static uint32_t draw_line(uint16_t *px, int32_t stride, const line_t *l, const b
     return n;
 }
 
-static void save_box(const uint16_t *px, int32_t stride, const box_t *b)
+/* Copy box b of the canvas aside into save, row after row. */
+static void save_box(uint16_t *save, const uint16_t *px, int32_t stride, const box_t *b)
 {
     const int w = b->x1 - b->x0 + 1;
     for (int y = b->y0; y <= b->y1; y++) {
-        memcpy(&s_i->save[(size_t)(y - b->y0) * w], &px[(size_t)y * stride + b->x0], (size_t)w * sizeof(uint16_t));
+        memcpy(&save[(size_t)(y - b->y0) * w], &px[(size_t)y * stride + b->x0], (size_t)w * sizeof(uint16_t));
     }
 }
 
-/* Put back rows [ya, yb] of the box. */
-static uint32_t restore_rows(uint16_t *px, int32_t stride, const box_t *b, int ya, int yb)
+/* Put back rows [ya, yb] of the box from save. */
+static uint32_t restore_rows(const uint16_t *save, uint16_t *px, int32_t stride, const box_t *b, int ya, int yb)
 {
     const int w = b->x1 - b->x0 + 1;
     uint32_t n = 0;
     for (int y = ya < b->y0 ? b->y0 : ya; y <= b->y1 && y <= yb; y++) {
-        memcpy(&px[(size_t)y * stride + b->x0], &s_i->save[(size_t)(y - b->y0) * w], (size_t)w * sizeof(uint16_t));
+        memcpy(&px[(size_t)y * stride + b->x0], &save[(size_t)(y - b->y0) * w], (size_t)w * sizeof(uint16_t));
         n += (uint32_t)w;
     }
     return n;
 }
 
-static void inv_add(const box_t *b)
+static void inv_add(box_t *inv, const box_t *b)
 {
-    if (s_inv.x0 > s_inv.x1) {
-        s_inv = *b;
+    if (inv->x0 > inv->x1) {
+        *inv = *b;
         return;
     }
-    s_inv.x0 = b->x0 < s_inv.x0 ? b->x0 : s_inv.x0;
-    s_inv.y0 = b->y0 < s_inv.y0 ? b->y0 : s_inv.y0;
-    s_inv.x1 = b->x1 > s_inv.x1 ? b->x1 : s_inv.x1;
-    s_inv.y1 = b->y1 > s_inv.y1 ? b->y1 : s_inv.y1;
+    inv->x0 = b->x0 < inv->x0 ? b->x0 : inv->x0;
+    inv->y0 = b->y0 < inv->y0 ? b->y0 : inv->y0;
+    inv->x1 = b->x1 > inv->x1 ? b->x1 : inv->x1;
+    inv->y1 = b->y1 > inv->y1 ? b->y1 : inv->y1;
+}
+
+/* ---------------- the low-battery mark ---------------- */
+
+/* Signed distance to a rounded box, negative inside (ui_clock.c's rbox). */
+static float rbox(float px, float py, float x0, float y0, float x1, float y1, float rad)
+{
+    const float hx = (x1 - x0) * 0.5f - rad, hy = (y1 - y0) * 0.5f - rad;
+    const float qx = fabsf(px - (x0 + x1) * 0.5f) - hx, qy = fabsf(py - (y0 + y1) * 0.5f) - hy;
+    const float ox = fmaxf(qx, 0.0f), oy = fmaxf(qy, 0.0f);
+    return sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0.0f) - rad;
+}
+
+/* rgb at a/255 over the RGB565 pixel dst, as ui_paint_blend() rounds it. */
+static inline uint16_t blend565(uint16_t dst, uint32_t rgb, uint32_t a)
+{
+    const uint32_t dr = (((dst >> 11) & 31) * 255 + 15) / 31;
+    const uint32_t dg = (((dst >> 5) & 63) * 255 + 31) / 63;
+    const uint32_t db = ((dst & 31) * 255 + 15) / 31;
+    const uint32_t na = 255 - a;
+    const uint32_t r = (((rgb >> 16) & 0xFF) * a + dr * na + 127) / 255;
+    const uint32_t g = (((rgb >> 8) & 0xFF) * a + dg * na + 127) / 255;
+    const uint32_t b = ((rgb & 0xFF) * a + db * na + 127) / 255;
+    return (uint16_t)((((r * 31 + 127) / 255) << 11) | (((g * 63 + 127) / 255) << 5) | ((b * 31 + 127) / 255));
+}
+
+/* A rounded box, filled, or with border > 0 only its border, as ui_clock.c's
+ * box() draws it, at opa, inside clip only. Returns the pixels written. */
+static uint32_t mark_box(uint16_t *px, int32_t stride, const box_t *clip, float x0, float y0, float x1, float y1,
+                         float rad, float border, uint8_t opa)
+{
+    uint32_t n = 0;
+    for (int y = (int)floorf(y0) - 1; y <= (int)ceilf(y1); y++) {
+        for (int x = (int)floorf(x0) - 1; x <= (int)ceilf(x1); x++) {
+            if (x < clip->x0 || x > clip->x1 || y < clip->y0 || y > clip->y1) {
+                continue;
+            }
+            float d = rbox((float)x + 0.5f, (float)y + 0.5f, x0, y0, x1, y1, rad);
+            if (border > 0.0f) {
+                d = fabsf(d + border * 0.5f) - border * 0.5f;
+            }
+            const float c = panel_coverage(d);
+            const uint32_t a8 = c <= 0.0f ? 0 : c >= 1.0f ? 255 : (uint32_t)(c * 255.0f + 0.5f);
+            const uint32_t a = (a8 * opa + 127) / 255;
+            if (a > 0) {
+                uint16_t *o = &px[(size_t)y * stride + x];
+                *o = blend565(*o, COL_LOW, a);
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+/* Where the mark goes: the battery's left edge and the row's top (floats, as
+ * the stock row places its shapes), and its percentage as a line. */
+typedef struct {
+    float x, top;
+    char pct[8];
+    line_t text;
+} mark_place_t;
+
+static void mark_layout(const mark_t *m, mark_place_t *p)
+{
+    snprintf(p->pct, sizeof p->pct, "%d%%", m->pct);
+    const int pct_w = text_width(FONT_PANEL_S, p->pct, 0);
+    const int w = BAT_W + BAT_NUB_GAP + BAT_NUB_W + STATUS_GAP + pct_w;
+    const float cx = (float)(s_w / 2 + m->dx), cy = (float)(s_h / 2 + m->dy);
+    p->x = cx - (float)w * 0.5f;
+    p->top = (float)(STATUS_TOP + m->dy);
+    /* Inside the rings' clear radius, should they reach the stock row (R under
+     * about 150): the row's top corners on it, less a pixel for the rings'
+     * drift being fractional where the mark's is whole. */
+    const float clear = obk_home_clear_radius() - 1.0f, hw = (float)w * 0.5f + 1.0f;
+    if (clear > hw) {
+        const float lift = sqrtf(clear * clear - hw * hw);
+        p->top = p->top < cy - lift ? cy - lift : p->top;
+    }
+    const float mid = p->top + STATUS_H * 0.5f;
+    p->text = (line_t){ .f = FONT_PANEL_S, .s = p->pct };
+    set_col(&p->text, COL_LOW, m->opa);
+    place(&p->text, (int32_t)(p->x + BAT_W + BAT_NUB_GAP + BAT_NUB_W + STATUS_GAP + pct_w * 0.5f), (int32_t)mid);
+}
+
+/* The box the mark covers, clipped to the canvas and its copy-aside. */
+static bool mark_cover(const mark_place_t *p, box_t *b)
+{
+    /* The shapes' loops (mark_box) reach a pixel before each box and to the
+     * pixel holding its far edge; the nub is inside the body's rows. */
+    const float by = p->top + STATUS_H * 0.5f - BAT_H * 0.5f;
+    int x0 = (int)floorf(p->x) - 1, y0 = (int)floorf(by) - 1;
+    int x1 = (int)ceilf(p->x + BAT_W + BAT_NUB_GAP + BAT_NUB_W), y1 = (int)ceilf(by + BAT_H);
+    box_t t;
+    if (cover(&p->text, 1, &t)) {
+        x0 = t.x0 < x0 ? t.x0 : x0;
+        y0 = t.y0 < y0 ? t.y0 : y0;
+        x1 = t.x1 > x1 ? t.x1 : x1;
+        y1 = t.y1 > y1 ? t.y1 : y1;
+    }
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > s_w - 1 ? s_w - 1 : x1;
+    y1 = y1 > s_h - 1 ? s_h - 1 : y1;
+    x1 = x1 - x0 + 1 > MARK_W ? x0 + MARK_W - 1 : x1;
+    y1 = y1 - y0 + 1 > MARK_H ? y0 + MARK_H - 1 : y1;
+    *b = (box_t){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
+    return x0 <= x1 && y0 <= y1;
+}
+
+/* The mark, as ui_clock.c's status_row() draws the battery and its
+ * percentage, inside b only. Returns the pixels written. */
+static uint32_t mark_draw(uint16_t *px, int32_t stride, const mark_t *m, const mark_place_t *p, const box_t *b)
+{
+    const float mid = p->top + STATUS_H * 0.5f, by = mid - BAT_H * 0.5f;
+    uint32_t n = mark_box(px, stride, b, p->x, by, p->x + BAT_W, by + BAT_H, BAT_RADIUS, BAT_BORDER, m->opa);
+    const int pc = m->pct < 0 ? 0 : m->pct > 100 ? 100 : m->pct;
+    const float fw = (float)BAT_FILL_MAX * (float)pc / 100.0f;
+    if (fw > 0.0f) {
+        const float fx = p->x + BAT_BORDER + PX(1), fy = by + BAT_BORDER + PX(1);
+        n += mark_box(px, stride, b, fx, fy, fx + fw, fy + BAT_FILL_H, PXF(1.0f), 0.0f, m->opa);
+    }
+    const float nx = p->x + BAT_W + BAT_NUB_GAP;
+    n += mark_box(px, stride, b, nx, mid - BAT_NUB_H * 0.5f, nx + BAT_NUB_W, mid + BAT_NUB_H * 0.5f, PXF(1.0f), 0.0f,
+                  m->opa);
+    n += draw_line(px, stride, &p->text, b);
+    return n;
 }
 
 /* ---------------- the face's side ---------------- */
@@ -311,10 +490,13 @@ esp_err_t obk_home_idle_text_init(int w, int h)
 void obk_home_idle_text_reset(void)
 {
     s_drawn = false;
+    s_mdrawn = false;
     if (s_i != NULL) {
         memset(&s_i->want, 0, sizeof s_i->want);
+        memset(&s_i->mwant, 0, sizeof s_i->mwant);
     }
     s_inv = (box_t){ 1, 0, 0, -1 };
+    s_minv = (box_t){ 1, 0, 0, -1 };
 }
 
 bool obk_home_idle_text_box(lv_area_t *a)
@@ -328,15 +510,28 @@ bool obk_home_idle_text_box(lv_area_t *a)
     return true;
 }
 
+bool obk_home_idle_mark_box(lv_area_t *a)
+{
+    if (!s_mdrawn) {
+        return false;
+    }
+    if (a != NULL) {
+        *a = (lv_area_t){ s_mbox.x0, s_mbox.y0, s_mbox.x1, s_mbox.y1 };
+    }
+    return true;
+}
+
 void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t)
 {
     s_t0 = esp_timer_get_time();
     s_inv = (box_t){ 1, 0, 0, -1 };
+    s_minv = (box_t){ 1, 0, 0, -1 };
     s_st = (obk_home_idle_stats_t){ 0 };
     if (s_i == NULL) {
         return;
     }
     memset(&s_i->want, 0, sizeof s_i->want);
+    memset(&s_i->mwant, 0, sizeof s_i->mwant);
     if (t == NULL) {
         return;
     }
@@ -355,15 +550,54 @@ void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t)
     s_i->want.opa = t->opa;
     s_i->want.dx = (int16_t)t->dx;
     s_i->want.dy = (int16_t)t->dy;
+    if (t->low_pct >= 0 && t->opa > 0) {
+        s_i->mwant = (mark_t){ .on = true, .pct = (int16_t)(t->low_pct > 100 ? 100 : t->low_pct), .opa = t->opa,
+                               .dx = (int16_t)t->dx, .dy = (int16_t)t->dy };
+    }
 
-    /* Put back what the old text covered, before the rings: unless nothing
-     * about it changes. */
+    /* Put back what the old text and mark covered, before the rings: unless
+     * nothing about them changes. */
     lv_draw_buf_t *buf = lv_canvas_get_draw_buf(canvas);
-    if (s_drawn && buf != NULL && buf->data != NULL && memcmp(&s_i->want, &s_i->shown, sizeof s_i->want) != 0) {
-        s_st.px += restore_rows((uint16_t *)buf->data, (int32_t)(buf->header.stride / sizeof(uint16_t)), &s_box, 0,
-                                s_h - 1);
-        inv_add(&s_box);
+    if (buf == NULL || buf->data == NULL) {
+        return;
+    }
+    uint16_t *px = (uint16_t *)buf->data;
+    const int32_t stride = (int32_t)(buf->header.stride / sizeof(uint16_t));
+    if (s_drawn && memcmp(&s_i->want, &s_i->shown, sizeof s_i->want) != 0) {
+        s_st.px += restore_rows(s_i->save, px, stride, &s_box, 0, s_h - 1);
+        inv_add(&s_inv, &s_box);
         s_drawn = false;
+    }
+    if (s_mdrawn && memcmp(&s_i->mwant, &s_i->mshown, sizeof s_i->mwant) != 0) {
+        s_st.px += restore_rows(s_i->msave, px, stride, &s_mbox, 0, s_h - 1);
+        inv_add(&s_minv, &s_mbox);
+        s_mdrawn = false;
+    }
+}
+
+/* A box drawn over the field whose rows the field redrew (the glow's stripe,
+ * or the whole panel): put back the rest, and say it is to be drawn again. */
+static bool redrawn_under(const uint16_t *save, uint16_t *px, int32_t stride, const box_t *b, box_t *inv)
+{
+    if (!obk_home_rows_redrawn(b->y0, b->y1)) {
+        return false;
+    }
+    for (int y = b->y0; y <= b->y1; y++) {
+        if (!obk_home_rows_redrawn(y, y)) {
+            s_st.px += restore_rows(save, px, stride, b, y, y);
+        }
+    }
+    inv_add(inv, b);
+    return true;
+}
+
+static void invalidate(lv_obj_t *canvas, const box_t *b)
+{
+    if (b->x0 <= b->x1) {
+        const lv_area_t a = { b->x0, b->y0, b->x1, b->y1 };
+        lv_obj_invalidate_area(canvas, &a);
+        s_st.inv_px += (uint32_t)((a.x2 - a.x1 + 1) * (a.y2 - a.y1 + 1));
+        s_st.areas++;
     }
 }
 
@@ -375,38 +609,43 @@ void obk_home_idle_text_after(lv_obj_t *canvas)
     }
     uint16_t *px = (uint16_t *)buf->data;
     const int32_t stride = (int32_t)(buf->header.stride / sizeof(uint16_t));
-    if (s_drawn && obk_home_rows_redrawn(s_box.y0, s_box.y1)) {
-        /* The field drew over some of its rows (a glow stripe, or the whole
-         * panel): put back the rest and draw it again. */
-        for (int y = s_box.y0; y <= s_box.y1; y++) {
-            if (!obk_home_rows_redrawn(y, y)) {
-                s_st.px += restore_rows(px, stride, &s_box, y, y);
-            }
-        }
-        inv_add(&s_box);
+    if (s_drawn && redrawn_under(s_i->save, px, stride, &s_box, &s_inv)) {
         s_drawn = false;
+    }
+    if (s_mdrawn && redrawn_under(s_i->msave, px, stride, &s_mbox, &s_minv)) {
+        s_mdrawn = false;
     }
     if (!s_drawn && s_i->want.opa > 0 && s_i->want.digits[0] != '\0') {
         line_t ls[LINES];
         const int n = layout(&s_i->want, ls);
         box_t b;
         if (cover(ls, n, &b)) {
-            save_box(px, stride, &b);
+            save_box(s_i->save, px, stride, &b);
             for (int i = 0; i < n; i++) {
                 s_st.px += draw_line(px, stride, &ls[i], &b);
             }
             s_box = b;
             s_i->shown = s_i->want;
             s_drawn = true;
-            inv_add(&b);
+            inv_add(&s_inv, &b);
         }
     }
-    if (s_inv.x0 <= s_inv.x1) {
-        const lv_area_t a = { s_inv.x0, s_inv.y0, s_inv.x1, s_inv.y1 };
-        lv_obj_invalidate_area(canvas, &a);
-        s_st.inv_px = (uint32_t)((a.x2 - a.x1 + 1) * (a.y2 - a.y1 + 1));
-        s_st.areas = 1;
+    if (!s_mdrawn && s_i->mwant.on) {
+        mark_place_t mp;
+        mark_layout(&s_i->mwant, &mp);
+        box_t b;
+        if (mark_cover(&mp, &b)) {
+            save_box(s_i->msave, px, stride, &b);
+            s_st.px += mark_draw(px, stride, &s_i->mwant, &mp, &b);
+            s_mbox = b;
+            s_i->mshown = s_i->mwant;
+            s_mdrawn = true;
+            inv_add(&s_minv, &b);
+        }
     }
+    /* Each its own area: the two are a hundred rows apart. */
+    invalidate(canvas, &s_inv);
+    invalidate(canvas, &s_minv);
     s_st.us = (uint32_t)(esp_timer_get_time() - s_t0);
 }
 
