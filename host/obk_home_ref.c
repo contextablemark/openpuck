@@ -165,3 +165,68 @@ void ref_render(const ref_params_t *p, float *rgba)
         }
     }
 }
+
+/*
+ * The spectrum ring, as the concept preview drew it (concept D): each spoke m
+ * at angle m 2 pi / 48 + rot reads the low band toward the bottom, the mid at
+ * the sides and the high toward the top, adds some of the whole voice, and
+ * flickers at its own constant tempo; its value fills up to three dots
+ * stacked inward from 0.6 R. Splatted pixel by pixel with the rings' profile,
+ * 1 - smoothstep(size - dot_s, size + 1.1 dot_s, d).
+ */
+int ref_spectrum(const ref_params_t *p, const ref_spec_t *sp, float *rgba)
+{
+    if (!(sp->gain > 0.0f)) {
+        return 0;
+    }
+    const float R = r_at(p, p->e_ring);
+    const float ig = smoothstepf(0.55f, 1.0f, p->intro) * fminf(sp->gain, 1.0f);
+    const float cx = p->cx, cy = (float)p->h - p->cy; /* screen y, down */
+    int n = 0;
+    for (int m = 0; m < 48; m++) {
+        const float th = (float)(m * (6.2831853 / 48) + (double)sp->rot);
+        const float c = cosf(th), sn = sinf(th);
+        const float wl = clampf(-sn, 0.0f, 1.0f), wh = clampf(sn, 0.0f, 1.0f), wm = 1.0f - fabsf(sn);
+        const float band = wl * sp->low + wm * sp->mid + wh * sp->high;
+        volatile float n1 = (float)m * 1.7f, n2 = (float)m * 3.3f;
+        const float h1 = ref_hash(n1 + 61.0f), h2 = ref_hash(n2 + 67.0f);
+        const float jit = 0.6f + 0.4f * sinf(sp->t * (5.0f + 4.0f * h1) + h2 * 6.2831f);
+        const float val = clampf((0.75f * band + 0.35f * sp->v) * jit * 1.3f, 0.0f, 1.0f);
+        float col[3];
+        for (int i = 0; i < 3; i++) {
+            col[i] = mixf(mixf(C[3][i], C[0][i], 0.5f + 0.5f * sn), 1.0f, 0.3f * DARK);
+        }
+        for (int q = 0; q < 3; q++) {
+            const float fq = clampf(val * 3.0f - (float)q, 0.0f, 1.0f);
+            const float a = ig * (q == 0 ? 0.06f + 0.9f * fq : 0.9f * fq);
+            if (a < 0.02f) {
+                continue;
+            }
+            const float rr = 0.6f * R - ((float)q * (0.095f * R) + (0.02f * R) * val);
+            const float x = cx + c * rr, y = cy - sn * rr;
+            const float size = (1.0f + 0.9f * fq) * p->dot_s;
+            const float lo = size - p->dot_s, hi = size + 1.1f * p->dot_s;
+            n++;
+            for (int py = (int)floorf(y - hi); py <= (int)floorf(y + hi); py++) {
+                for (int px = (int)floorf(x - hi); px <= (int)floorf(x + hi); px++) {
+                    if (px < 0 || py < 0 || px >= p->w || py >= p->h) {
+                        continue;
+                    }
+                    const float ex = (float)px + 0.5f - x, ey = (float)py + 0.5f - y;
+                    const float d = sqrtf(ex * ex + ey * ey);
+                    if (d >= hi) {
+                        continue;
+                    }
+                    float da = (1.0f - smoothstepf(lo, hi, d)) * a;
+                    da = da > 1.0f ? 1.0f : da;
+                    float *o = &rgba[((size_t)py * p->w + px) * 4];
+                    for (int i = 0; i < 3; i++) {
+                        o[i] = col[i] * da + o[i] * (1.0f - da);
+                    }
+                    o[3] = da + o[3] * (1.0f - da);
+                }
+            }
+        }
+    }
+    return n;
+}

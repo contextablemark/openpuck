@@ -35,3 +35,19 @@ void ref_shade(const ref_params_t *p, float gx, float gy, float out[4]);
 
 /* Every pixel, top row first, 4 floats each (premultiplied RGBA). */
 void ref_render(const ref_params_t *p, float *rgba);
+
+/* The puck's spectrum ring (main/obk_home_raster.h's obk_home_spec_t), not
+ * the web's: 48 spokes round 0.6 R of up to three dots pointing in, with the
+ * rings' dot profile and palette. */
+typedef struct {
+    float gain;           /* multiplies every dot's alpha; 0 = none */
+    float low, mid, high; /* band levels, 0..1 */
+    float v;              /* voice level, 0..1 */
+    float t;              /* the flicker's clock, seconds */
+    float rot;            /* the ring's turn, radians */
+} ref_spec_t;
+
+/* Its dots, in order, each laid over rgba (as ref_render writes it) with the
+ * rings' R (p->r0, e_ring, intro) and dot size (p->dot_s), at the centre
+ * p->cx, p->cy. Returns how many dots it drew. */
+int ref_spectrum(const ref_params_t *p, const ref_spec_t *sp, float *rgba);

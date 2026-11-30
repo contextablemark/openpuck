@@ -26,6 +26,7 @@ typedef struct {
     int ring_gain_pct; /* dot alpha, percent of the web's */
     bool glow;         /* false draws the rings alone, on black */
     int stripes;       /* the gradient is refreshed over this many frames */
+    bool spectrum;     /* room for the spectrum ring's sprites (obk_home_spec_t) */
 } obk_home_cfg_t;
 
 /* A ring's rotation, (cells + frac) * 2 pi / n radians. The whole cells are the
@@ -35,12 +36,32 @@ typedef struct {
     float frac; /* [0, 1) */
 } obk_home_rot_t;
 
+/*
+ * The spectrum ring, drawn inside the rings while the user speaks: 48 spokes
+ * round 0.6 R, each a bar of up to three stacked dots pointing in toward the
+ * centre, with the rings' dot profile and palette. Each spoke reads the low
+ * band at the bottom (pink), the mid at the sides and the high at the top
+ * (periwinkle), plus some of the whole voice, and flickers at a tempo of its
+ * own that the voice never changes. gain 0 draws none of it and costs nothing.
+ */
+#define OBK_HOME_SPOKES 48
+#define OBK_HOME_SPOKE_DOTS 3
+
+typedef struct {
+    float gain;           /* 0..1: multiplies every one of its dots' alpha; 0 = off */
+    float low, mid, high; /* band levels, 0..1 (ui_render_ctx_t's band_*) */
+    float v;              /* the voice level, 0..1 */
+    float t;              /* the flicker's clock, seconds */
+    float rot;            /* the ring's slow turn, radians */
+} obk_home_spec_t;
+
 typedef struct {
     double t;      /* the shader's uTime, seconds (blob drift and twinkle) */
     float e_glow;  /* energy the gradient is drawn at */
     float e_ring;  /* energy the rings' radius and alpha are drawn at */
     float intro;   /* uIntro, 0..1 */
     obk_home_rot_t rot[OBK_HOME_RINGS];
+    obk_home_spec_t spec; /* all zero: no spectrum ring */
 } obk_home_frame_t;
 
 typedef struct {
@@ -50,6 +71,12 @@ typedef struct {
     /* dots_us split: the sprite list, erasing last frame's dots, drawing */
     uint32_t build_us, erase_us, blend_us;
     uint32_t erase_px; /* pixels restored to the gradient (or black) */
+    /* The spectrum ring's share of the above (its sprites are in the same
+     * lists): sprites, their list time, their erase + draw time, the pixels
+     * drawn and put back, and what invalidating them added to the rings' own
+     * boxes, in pixels and areas. */
+    uint32_t spec_n, spec_build_us, spec_us, spec_px, spec_erase_px;
+    uint32_t spec_inv_px, spec_areas;
 } obk_home_stats_t;
 
 /* The shader's rotation at time t and a constant energy e: dir t speed (1 + 1.2 e). */
@@ -78,6 +105,11 @@ void obk_home_restart(void);
 
 /* Black the canvas, invalidate it, and restart. */
 void obk_home_clear(lv_obj_t *canvas);
+
+/* Whether the last frame drew anything but dots over rows [y0, y1] (the
+ * gradient, or the whole panel): what another layer drawn over the canvas
+ * after the field, the caption, has to know to keep itself on top. */
+bool obk_home_rows_redrawn(int y0, int y1);
 
 void obk_home_last_stats(obk_home_stats_t *s);
 

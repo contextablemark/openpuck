@@ -50,6 +50,14 @@
  * turned, so the dots that pass the seam are reborn there exactly as on the
  * web. Their hashes are the shader's, evaluated as a GPU with an accurate sin
  * does; the dots match the web's one for one.
+ *
+ * THE SPECTRUM RING (obk_home_spec_t) is not the web's: it is the puck's own
+ * mark for the user speaking, 48 spokes of up to three dots round 0.6 R. Its
+ * dots are sprites like the rings', appended to the same list after them, so
+ * they are erased, drawn and invalidated by the same code: per band either in
+ * the rings' side boxes or as one box round the whole spectrum ring, whichever
+ * is fewer pixels that frame. With its gain at 0 it adds no sprite and no
+ * work. host/obk_home_ref.c holds its float reference.
  */
 
 #include "obk_home_raster.h"
@@ -84,8 +92,10 @@ static const char *TAG = "obk_home";
  * stripe at a time again, after one last whole frame at or past 0.8. */
 #define GLOW_INTRO_END 0.8f
 
-/* Sprites per frame: 85 + 75 + 65 with the seam doubled, and room. */
+/* Sprites per frame: 85 + 75 + 65 with the seam doubled, and room; and the
+ * spectrum ring's, when it is built in. */
 #define MAX_SPRITES 240
+#define SPEC_SPRITES (OBK_HOME_SPOKES * OBK_HOME_SPOKE_DOTS)
 
 /* The web's R is about 200 CSS px; the dots keep that proportion to R. */
 #define WEB_R_CSS 200.0f
@@ -168,6 +178,7 @@ typedef struct {
     run_t *run;     /* rows_cap per sprite, from its box's top row */
     uint16_t *save; /* what the runs covered */
     int n;
+    int n_ring;     /* spr[0, n_ring) are the rings', [n_ring, n) the spectrum ring's */
     uint32_t saved; /* save[] used */
 } dots_t;
 
@@ -195,7 +206,13 @@ typedef struct {
     float cx, cy;     /* screen centre, pixels */
     float r0, dot_s, glow_gain, ring_gain;
     bool glow;
+    bool spectrum;
     int stripes;
+    int max_spr;      /* sprites a frame has room for */
+    /* The spectrum ring's spokes at rest: angle m 2 pi / 48, and each one's
+     * flicker, 0.6 + 0.4 sin(t hz + ph). */
+    float spoke_cos[OBK_HOME_SPOKES], spoke_sin[OBK_HOME_SPOKES];
+    float spoke_hz[OBK_HOME_SPOKES], spoke_ph[OBK_HOME_SPOKES];
 
     int32_t *grid;      /* gw x gh x 3, Q16 RGB565 channel units */
     uint32_t *grid_at;  /* frame stamp per grid row */
@@ -221,7 +238,9 @@ typedef struct {
     int e_pad;
     float *stripe_e;
     uint8_t *drawn;  /* per band: gradient redrawn this frame */
-    side_t *sides;   /* per band, left then right */
+    side_t *sides;   /* per band, left then right: every dot's, then the rings' alone */
+    bool last_full;  /* the last frame was drawn whole */
+    uint32_t spec_build_us; /* build_spectrum's time in the last build_sprites */
 
     uint32_t frame;
     float last_intro; /* the intro the gradient was last drawn at */
@@ -376,8 +395,9 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
      * a dot has at most pi (hi + 1/sqrt 2)^2 pixels (each pixel's square lies
      * within that of its centre). */
     const int rows_cap = (int)(2.0f * hi_max) + 3;
-    const int bl_cap = MAX_SPRITES * (rows_cap / BAND_ROWS + 2);
-    const uint32_t save_cap = (uint32_t)MAX_SPRITES * (uint32_t)ceilf(3.1416f * (hi_max + 0.7072f) * (hi_max + 0.7072f));
+    const int max_spr = MAX_SPRITES + (cfg->spectrum ? SPEC_SPRITES : 0);
+    const int bl_cap = max_spr * (rows_cap / BAND_ROWS + 2);
+    const uint32_t save_cap = (uint32_t)max_spr * (uint32_t)ceilf(3.1416f * (hi_max + 0.7072f) * (hi_max + 0.7072f));
 
     size_t total = align8(sizeof(raster_t));
     const size_t o_grid = total;
@@ -404,11 +424,11 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
     size_t o_spr[2], o_box[2], o_run[2], o_save[2], o_bl[2];
     for (int i = 0; i < 2; i++) {
         o_spr[i] = total;
-        total += align8((size_t)MAX_SPRITES * sizeof(sprite_t));
+        total += align8((size_t)max_spr * sizeof(sprite_t));
         o_box[i] = total;
-        total += align8((size_t)MAX_SPRITES * sizeof(rect_t));
+        total += align8((size_t)max_spr * sizeof(rect_t));
         o_run[i] = total;
-        total += align8((size_t)MAX_SPRITES * rows_cap * sizeof(run_t));
+        total += align8((size_t)max_spr * rows_cap * sizeof(run_t));
         o_save[i] = total;
         total += align8((size_t)save_cap * sizeof(uint16_t));
         o_bl[i] = total;
@@ -423,7 +443,7 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
     const size_t o_drawn = total;
     total += align8((size_t)nb);
     const size_t o_sides = total;
-    total += align8((size_t)2 * nb * sizeof(side_t));
+    total += align8((size_t)4 * nb * sizeof(side_t));
 
     uint8_t *pool = heap_caps_malloc(total, MALLOC_CAP_SPIRAM);
     if (pool == NULL) {
@@ -444,7 +464,9 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
     r->glow_gain = (float)cfg->glow_gain_pct / 100.0f;
     r->ring_gain = (float)cfg->ring_gain_pct / 100.0f;
     r->glow = cfg->glow;
+    r->spectrum = cfg->spectrum;
     r->stripes = stripes;
+    r->max_spr = max_spr;
     r->grid = cfg->glow ? (int32_t *)(pool + o_grid) : NULL;
     r->grid_at = (uint32_t *)(pool + o_grid_at);
     r->ex = (float *)(pool + o_ex);
@@ -540,6 +562,17 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
         }
     }
 
+    for (int m = 0; m < OBK_HOME_SPOKES; m++) {
+        const double a = (double)m * (6.2831853 / OBK_HOME_SPOKES);
+        r->spoke_cos[m] = (float)cos(a);
+        r->spoke_sin[m] = (float)sin(a);
+        /* Each spoke's hashes; volatile keeps the products rounded, as in
+         * dot_fill (and host/obk_home_ref.c's ref_spectrum). */
+        volatile float n1 = (float)m * 1.7f, n2 = (float)m * 3.3f;
+        r->spoke_hz[m] = 5.0f + 4.0f * hash1(n1 + 61.0f);
+        r->spoke_ph[m] = hash1(n2 + 67.0f) * 6.2831f;
+    }
+
     static const int BLOB_COLOUR[4] = { 0, 1, 3, 4 };
     for (int c = 0; c < 3; c++) {
         for (int i = 0; i < 4; i++) {
@@ -567,8 +600,8 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
 
     r->full = true;
     s_r = r;
-    ESP_LOGI(TAG, "home field: R %d px, dot scale %.2f px, %u B PSRAM", cfg->r_px,
-             (double)r->dot_s, (unsigned)total);
+    ESP_LOGI(TAG, "home field: R %d px, dot scale %.2f px, %d sprites, %u B PSRAM", cfg->r_px,
+             (double)r->dot_s, max_spr, (unsigned)total);
     return ESP_OK;
 }
 
@@ -577,6 +610,7 @@ void obk_home_restart(void)
     if (s_r != NULL) {
         s_r->full = true;
         s_r->dots[!s_r->cur].n = 0;
+        s_r->dots[!s_r->cur].n_ring = 0;
     }
 }
 
@@ -825,6 +859,80 @@ static uint32_t sprite_runs(const raster_t *r, const sprite_t *sp, const rect_t 
     return off;
 }
 
+/* Sprite i's box and fixed point for a dot centred at (sx, sy), screen
+ * pixels: its size (the shader's size, pixels), alpha (before the profile)
+ * and palette mix (0 pink, 1 periwinkle, both toward white as the shader
+ * does). own is left clear. False when the box is off the panel. */
+static inline bool sprite_place(const raster_t *r, dots_t *ds, int i, float sx, float sy, float size, float a,
+                                float mix)
+{
+    const float s = r->dot_s;
+    const float lo = size - s, hi = size + 1.1f * s;
+    int x0 = ifloor(sx - hi), x1 = ifloor(sx + hi), y0 = ifloor(sy - hi), y1 = ifloor(sy + hi);
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > r->w - 1 ? r->w - 1 : x1;
+    y1 = y1 > r->h - 1 ? r->h - 1 : y1;
+    if (x0 > x1 || y0 > y1) {
+        return false;
+    }
+    sprite_t *sp = &ds->spr[i];
+    ds->box[i] = (rect_t){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
+    sp->sxq = ifloor(sx * 256.0f + 0.5f);
+    sp->syq = ifloor(sy * 256.0f + 0.5f);
+    sp->hi2 = (int32_t)(hi * hi * 65536.0f) + 1;
+    sp->eoff = r->e_pad - ifloor(lo * 1024.0f + 0.5f);
+    sp->a = (uint32_t)ifloor(a * 4096.0f + 0.5f);
+    for (int c = 0; c < 3; c++) {
+        float dc = C[3][c] + (C[0][c] - C[3][c]) * mix;
+        dc = dc + (1.0f - dc) * 0.3f;
+        sp->dc[c] = (uint32_t)ifloor(dc * CH_MAX[c] * 4096.0f + 0.5f);
+    }
+    sp->own = 0;
+    return true;
+}
+
+/* The spectrum ring's sprites, from n_spr on (obk_home_spec_t; the float
+ * version is host/obk_home_ref.c's ref_spectrum). Returns the new count. */
+static int build_spectrum(raster_t *r, const obk_home_frame_t *f, dots_t *ds, int n_spr, uint32_t *saved)
+{
+    const obk_home_spec_t *g = &f->spec;
+    if (!r->spectrum || !(g->gain > 0.0f)) {
+        return n_spr;
+    }
+    const float R = r->r0 * r_scale(f->e_ring, f->intro);
+    const float ig = smoothstepf(0.55f, 1.0f, f->intro) * (g->gain < 1.0f ? g->gain : 1.0f);
+    const float r0 = 0.6f * R, step = 0.095f * R, push = 0.02f * R;
+    const float cr = cosf(g->rot), sr = sinf(g->rot);
+    for (int m = 0; m < OBK_HOME_SPOKES; m++) {
+        const float c = r->spoke_cos[m] * cr - r->spoke_sin[m] * sr;
+        const float sn = r->spoke_sin[m] * cr + r->spoke_cos[m] * sr;
+        /* Low at the bottom, mid at the sides, high at the top. */
+        const float wl = clampf(-sn, 0.0f, 1.0f), wh = clampf(sn, 0.0f, 1.0f), wm = 1.0f - fabsf(sn);
+        const float band = wl * g->low + wm * g->mid + wh * g->high;
+        const float jit = 0.6f + 0.4f * sinf(g->t * r->spoke_hz[m] + r->spoke_ph[m]);
+        const float val = clampf((0.75f * band + 0.35f * g->v) * jit * 1.3f, 0.0f, 1.0f);
+        const float mix = 0.5f + 0.5f * sn;
+        for (int q = 0; q < OBK_HOME_SPOKE_DOTS; q++) {
+            const float fq = clampf(val * (float)OBK_HOME_SPOKE_DOTS - (float)q, 0.0f, 1.0f);
+            const float a = ig * (q == 0 ? 0.06f + 0.9f * fq : 0.9f * fq);
+            if (a < 0.02f || n_spr >= r->max_spr) {
+                continue;
+            }
+            /* Stacked inward from 0.6 R, the bar leaning in a little as it fills. */
+            const float rr = r0 - ((float)q * step + push * val);
+            if (!sprite_place(r, ds, n_spr, r->cx + c * rr, r->cy - sn * rr, (1.0f + 0.9f * fq) * r->dot_s, a, mix)) {
+                continue;
+            }
+            sprite_t *sp = &ds->spr[n_spr];
+            sp->save = *saved;
+            *saved += sprite_runs(r, sp, &ds->box[n_spr], &ds->run[(size_t)n_spr * r->rows_cap]);
+            n_spr++;
+        }
+    }
+    return n_spr;
+}
+
 static OUT_OF_LINE void build_sprites(raster_t *r, const obk_home_frame_t *f)
 {
     dots_t *ds = &r->dots[r->cur];
@@ -874,30 +982,11 @@ static OUT_OF_LINE void build_sprites(raster_t *r, const obk_home_frame_t *f)
             const float cos_a = cj * cos_f - sj * sin_f, sin_a = sj * cos_f + cj * sin_f;
             const float rr = rk + d->jit * R;
             const float sx = r->cx + cos_a * rr, sy = r->cy - sin_a * rr;
-            const float size = d->size_u * s;
-            const float lo = size - s, hi = size + 1.1f * s;
-            rect_t *bx = &ds->box[n_spr];
-            sprite_t *sp = &ds->spr[n_spr];
-            int x0 = ifloor(sx - hi), x1 = ifloor(sx + hi), y0 = ifloor(sy - hi), y1 = ifloor(sy + hi);
-            x0 = x0 < 0 ? 0 : x0;
-            y0 = y0 < 0 ? 0 : y0;
-            x1 = x1 > r->w - 1 ? r->w - 1 : x1;
-            y1 = y1 > r->h - 1 ? r->h - 1 : y1;
-            if (x0 > x1 || y0 > y1) {
+            if (!sprite_place(r, ds, n_spr, sx, sy, d->size_u * s, a, 0.5f + 0.5f * sin_a)) {
                 continue;
             }
-            *bx = (rect_t){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
-            sp->sxq = ifloor(sx * 256.0f + 0.5f);
-            sp->syq = ifloor(sy * 256.0f + 0.5f);
-            sp->hi2 = (int32_t)(hi * hi * 65536.0f) + 1;
-            sp->eoff = r->e_pad - ifloor(lo * 1024.0f + 0.5f);
-            sp->a = (uint32_t)ifloor(a * 4096.0f + 0.5f);
-            const float mix = 0.5f + 0.5f * sin_a;
-            for (int c = 0; c < 3; c++) {
-                float dc = C[3][c] + (C[0][c] - C[3][c]) * mix;
-                dc = dc + (1.0f - dc) * 0.3f;
-                sp->dc[c] = (uint32_t)ifloor(dc * CH_MAX[c] * 4096.0f + 0.5f);
-            }
+            rect_t *bx = &ds->box[n_spr];
+            sprite_t *sp = &ds->spr[n_spr];
             sp->own = (j == jlo || j == jhi || big) ? OWN_CELL : 0;
             sp->own |= j == jlo ? OWN_LOWER : j == jhi ? OWN_UPPER : 0;
             if (sp->own) {
@@ -911,6 +1000,13 @@ static OUT_OF_LINE void build_sprites(raster_t *r, const obk_home_frame_t *f)
             saved += sprite_runs(r, sp, bx, &ds->run[(size_t)n_spr * r->rows_cap]);
             n_spr++;
         }
+    }
+    ds->n_ring = n_spr;
+    r->spec_build_us = 0;
+    if (r->spectrum && f->spec.gain > 0.0f) {
+        const int64_t ts = esp_timer_get_time();
+        n_spr = build_spectrum(r, f, ds, n_spr, &saved);
+        r->spec_build_us = (uint32_t)(esp_timer_get_time() - ts);
     }
     ds->n = n_spr;
     ds->saved = saved;
@@ -1088,6 +1184,54 @@ static inline void side_add(side_t *s, const rect_t *b, int y0, int y1)
     s->y1 = y1 > s->y1 ? (int16_t)y1 : s->y1;
 }
 
+/* Per band not redrawn whole, one box each side of the centre over last
+ * frame's dots and this frame's (the rings' alone with rings_only), the two
+ * merged where they touch. Returns their pixels and how many there are. */
+static void sides_fill(const raster_t *r, side_t *sides, const dots_t *od, const dots_t *nd, const uint8_t *drawn,
+                       bool rings_only, uint32_t *px_out, int *n_out)
+{
+    const int nb = r->nb;
+    for (int b = 0; b < 2 * nb; b++) {
+        sides[b] = (side_t){ 1, 0, 0, -1 };
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        const dots_t *dl = pass ? nd : od;
+        const int n = rings_only ? dl->n_ring : dl->n;
+        for (int i = 0; i < n; i++) {
+            const rect_t *bx = &dl->box[i];
+            const int side = (bx->x0 + bx->x1) < (int)(2.0f * r->cx) ? 0 : 1;
+            for (int b = bx->y0 / BAND_ROWS; b <= bx->y1 / BAND_ROWS; b++) {
+                if (drawn[b]) {
+                    continue;
+                }
+                const int y0 = bx->y0 > b * BAND_ROWS ? bx->y0 : b * BAND_ROWS;
+                const int y1 = bx->y1 < (b + 1) * BAND_ROWS - 1 ? bx->y1 : (b + 1) * BAND_ROWS - 1;
+                side_add(&sides[2 * b + side], bx, y0, y1);
+            }
+        }
+    }
+    uint32_t px = 0;
+    int n = 0;
+    for (int b = 0; b < nb; b++) {
+        side_t *L = &sides[2 * b], *Rt = &sides[2 * b + 1];
+        if (L->x0 <= L->x1 && Rt->x0 <= Rt->x1 && L->x1 + 1 >= Rt->x0) {
+            const rect_t m = { Rt->x0, Rt->y0, Rt->x1, Rt->y1 };
+            side_add(L, &m, Rt->y0, Rt->y1);
+            Rt->x0 = 1;
+            Rt->x1 = 0;
+        }
+        for (int s = 0; s < 2; s++) {
+            const side_t *sd = &sides[2 * b + s];
+            if (sd->x0 <= sd->x1) {
+                px += (uint32_t)((sd->x1 - sd->x0 + 1) * (sd->y1 - sd->y0 + 1));
+                n++;
+            }
+        }
+    }
+    *px_out = px;
+    *n_out = n;
+}
+
 int obk_home_compose(uint16_t *px, int32_t stride_px, const obk_home_frame_t *f,
                      lv_area_t *areas, int max_areas)
 {
@@ -1189,26 +1333,54 @@ int obk_home_compose(uint16_t *px, int32_t stride_px, const obk_home_frame_t *f,
     }
     band_index(r, od->box, od->n, &r->bl[0]);
     band_index(r, nd->box, nd->n, &r->bl[1]);
+    st.spec_build_us = r->spec_build_us;
+    st.spec_n = (uint32_t)(nd->n - nd->n_ring);
     int64_t t3 = esp_timer_get_time();
     st.build_us = (uint32_t)(t3 - t2);
+    /* Each band lists its boxes in sprite order, so the spectrum ring's (from
+     * n_ring on) are at its end: put back first (latest first), drawn last. */
     for (int b = 0; b < nb; b++) {
         const int ya = b * BAND_ROWS, yb = (b + 1) * BAND_ROWS < r->h ? (b + 1) * BAND_ROWS - 1 : r->h - 1;
         /* Every row, or (half the rows redrawn) the other half, or none. */
         const int fresh = !drawn[b] ? -1 : parity >= 0 ? parity : 2;
         if (fresh != 2) {
-            for (int e = r->bl[0].start[b + 1] - 1; e >= r->bl[0].start[b]; e--) {
-                st.erase_px += restore_sprite(r, px, stride_px, od, r->bl[0].idx[e], ya, yb, fresh);
+            const uint16_t *ix = r->bl[0].idx;
+            const int e0 = r->bl[0].start[b];
+            int e = r->bl[0].start[b + 1] - 1;
+            if (e >= e0 && ix[e] >= od->n_ring) {
+                for (; e >= e0 && ix[e] >= od->n_ring; e--) {
+                    st.spec_erase_px += restore_sprite(r, px, stride_px, od, ix[e], ya, yb, fresh);
+                }
+                const int64_t ts = esp_timer_get_time();
+                st.spec_us += (uint32_t)(ts - t3);
+            }
+            for (; e >= e0; e--) {
+                st.erase_px += restore_sprite(r, px, stride_px, od, ix[e], ya, yb, fresh);
             }
         }
         const int64_t t4 = esp_timer_get_time();
         st.erase_us += (uint32_t)(t4 - t3);
-        for (int e = r->bl[1].start[b]; e < r->bl[1].start[b + 1]; e++) {
-            st.dot_px += draw_sprite(r, px, stride_px, nd, r->bl[1].idx[e], save, ya, yb);
+        const uint16_t *ix = r->bl[1].idx;
+        const int e1 = r->bl[1].start[b + 1];
+        int e = r->bl[1].start[b];
+        for (; e < e1 && ix[e] < nd->n_ring; e++) {
+            st.dot_px += draw_sprite(r, px, stride_px, nd, ix[e], save, ya, yb);
         }
-        t3 = esp_timer_get_time();
+        if (e < e1) {
+            const int64_t ts = esp_timer_get_time();
+            for (; e < e1; e++) {
+                st.spec_px += draw_sprite(r, px, stride_px, nd, ix[e], save, ya, yb);
+            }
+            t3 = esp_timer_get_time();
+            st.spec_us += (uint32_t)(t3 - ts);
+        } else {
+            t3 = esp_timer_get_time();
+        }
         st.blend_us += (uint32_t)(t3 - t4);
     }
     st.dots_us = (uint32_t)(t3 - t2);
+    st.erase_px += st.spec_erase_px;
+    st.dot_px += st.spec_px;
 
     /* What changed: whole redrawn bands, then per band the dots' boxes on each
      * side of the centre, old and new together. */
@@ -1232,33 +1404,83 @@ int obk_home_compose(uint16_t *px, int32_t stride_px, const obk_home_frame_t *f,
             }
             b = e;
         }
+        /* The rings' boxes per band and side. The spectrum ring's join them
+         * (no extra area), or go round it as one box, or as that box less
+         * the empty square at its centre (up to four pieces): whichever is
+         * fewest pixels and fits. */
         side_t *sides = r->sides;
-        for (int b = 0; b < 2 * nb; b++) {
-            sides[b] = (side_t){ 1, 0, 0, -1 };
-        }
-        for (int pass = 0; pass < 2; pass++) {
-            const dots_t *dl = pass ? nd : od;
-            for (int i = 0; i < dl->n; i++) {
-                const rect_t *bx = &dl->box[i];
-                const int side = (bx->x0 + bx->x1) < (int)(2.0f * r->cx) ? 0 : 1;
-                for (int b = bx->y0 / BAND_ROWS; b <= bx->y1 / BAND_ROWS; b++) {
-                    if (drawn[b]) {
-                        continue;
-                    }
-                    const int y0 = bx->y0 > b * BAND_ROWS ? bx->y0 : b * BAND_ROWS;
-                    const int y1 = bx->y1 < (b + 1) * BAND_ROWS - 1 ? bx->y1 : (b + 1) * BAND_ROWS - 1;
-                    side_add(&sides[2 * b + side], bx, y0, y1);
+        uint32_t px_all = 0, px_ring = 0;
+        int n_all = 0, n_ring = 0;
+        sides_fill(r, sides, od, nd, drawn, false, &px_all, &n_all);
+        rect_t pieces[4];
+        int n_pieces = 0;
+        if (od->n > od->n_ring || nd->n > nd->n_ring) {
+            side_t *rs = sides + 2 * nb;
+            sides_fill(r, rs, od, nd, drawn, true, &px_ring, &n_ring);
+            /* U, the box round its dots old and new, and k, the half size of
+             * the square at the centre none of them touches. */
+            const int cxi = r->w / 2, cyi = r->h / 2;
+            rect_t u = { INT16_MAX, INT16_MAX, INT16_MIN, INT16_MIN };
+            int k = INT16_MAX;
+            for (int pass = 0; pass < 2; pass++) {
+                const dots_t *dl = pass ? nd : od;
+                for (int i = dl->n_ring; i < dl->n; i++) {
+                    const rect_t *bx = &dl->box[i];
+                    u.x0 = bx->x0 < u.x0 ? bx->x0 : u.x0;
+                    u.y0 = bx->y0 < u.y0 ? bx->y0 : u.y0;
+                    u.x1 = bx->x1 > u.x1 ? bx->x1 : u.x1;
+                    u.y1 = bx->y1 > u.y1 ? bx->y1 : u.y1;
+                    const int kx = bx->x0 >= cxi ? bx->x0 - cxi : bx->x1 < cxi ? cxi - bx->x1 - 1 : 0;
+                    const int ky = bx->y0 >= cyi ? bx->y0 - cyi : bx->y1 < cyi ? cyi - bx->y1 - 1 : 0;
+                    const int kb = kx > ky ? kx : ky;
+                    k = kb < k ? kb : k;
                 }
+            }
+            const uint32_t px_box = (uint32_t)((u.x1 - u.x0 + 1) * (u.y1 - u.y0 + 1));
+            rect_t hp[4];
+            int nh = 0;
+            uint32_t px_hole = px_box;
+            if (k >= 4) {
+                const int ya = cyi - k > u.y0 ? cyi - k : u.y0, yb = cyi + k - 1 < u.y1 ? cyi + k - 1 : u.y1;
+                if (u.y0 <= cyi - k - 1) {
+                    hp[nh++] = (rect_t){ u.x0, u.y0, u.x1, (int16_t)(cyi - k - 1) };
+                }
+                if (cyi + k <= u.y1) {
+                    hp[nh++] = (rect_t){ u.x0, (int16_t)(cyi + k), u.x1, u.y1 };
+                }
+                if (ya <= yb && u.x0 <= cxi - k - 1) {
+                    hp[nh++] = (rect_t){ u.x0, (int16_t)ya, (int16_t)(cxi - k - 1), (int16_t)yb };
+                }
+                if (ya <= yb && cxi + k <= u.x1) {
+                    hp[nh++] = (rect_t){ (int16_t)(cxi + k), (int16_t)ya, u.x1, (int16_t)yb };
+                }
+                px_hole = 0;
+                for (int i = 0; i < nh; i++) {
+                    px_hole += (uint32_t)((hp[i].x1 - hp[i].x0 + 1) * (hp[i].y1 - hp[i].y0 + 1));
+                }
+            }
+            /* Joined is the default: it never adds an area. */
+            uint32_t best = px_all;
+            if (nh > 1 && px_ring + px_hole < best && na + n_ring + nh <= max_areas) {
+                best = px_ring + px_hole;
+                memcpy(pieces, hp, sizeof(rect_t) * (size_t)nh);
+                n_pieces = nh;
+            }
+            if (px_ring + px_box < best && na + n_ring + 1 <= max_areas) {
+                best = px_ring + px_box;
+                pieces[0] = u;
+                n_pieces = 1;
+            }
+            if (n_pieces > 0) {
+                sides = rs;
+                st.spec_inv_px = best - px_ring;
+                st.spec_areas = (uint32_t)n_pieces;
+            } else {
+                st.spec_inv_px = px_all - px_ring;
+                st.spec_areas = n_all > n_ring ? (uint32_t)(n_all - n_ring) : 0;
             }
         }
         for (int b = 0; b < nb; b++) {
-            side_t *L = &sides[2 * b], *Rt = &sides[2 * b + 1];
-            if (L->x0 <= L->x1 && Rt->x0 <= Rt->x1 && L->x1 + 1 >= Rt->x0) {
-                const rect_t m = { Rt->x0, Rt->y0, Rt->x1, Rt->y1 };
-                side_add(L, &m, Rt->y0, Rt->y1);
-                Rt->x0 = 1;
-                Rt->x1 = 0;
-            }
             for (int s = 0; s < 2; s++) {
                 const side_t *sd = &sides[2 * b + s];
                 if (sd->x0 > sd->x1) {
@@ -1270,6 +1492,13 @@ int obk_home_compose(uint16_t *px, int32_t stride_px, const obk_home_frame_t *f,
                 }
                 areas[na++] = (lv_area_t){ sd->x0, sd->y0, sd->x1, sd->y1 };
             }
+        }
+        for (int i = 0; i < n_pieces && na <= max_areas; i++) {
+            if (na >= max_areas) {
+                na = max_areas + 1;
+                break;
+            }
+            areas[na++] = (lv_area_t){ pieces[i].x0, pieces[i].y0, pieces[i].x1, pieces[i].y1 };
         }
         if (na > max_areas) {
             areas[0] = (lv_area_t){ 0, 0, r->w - 1, r->h - 1 };
@@ -1283,8 +1512,28 @@ int obk_home_compose(uint16_t *px, int32_t stride_px, const obk_home_frame_t *f,
 
     /* This frame's dots are next frame's to put back. */
     r->cur = !r->cur;
+    r->last_full = full;
     r->stats = st;
     return na;
+}
+
+bool obk_home_rows_redrawn(int y0, int y1)
+{
+    const raster_t *r = s_r;
+    if (r == NULL) {
+        return false;
+    }
+    if (r->last_full) {
+        return true;
+    }
+    y0 = y0 < 0 ? 0 : y0;
+    y1 = y1 > r->h - 1 ? r->h - 1 : y1;
+    for (int b = y0 / BAND_ROWS; b <= y1 / BAND_ROWS && y0 <= y1; b++) {
+        if (r->drawn[b]) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* At most this many areas a frame: LVGL keeps 32 for the whole display, and the

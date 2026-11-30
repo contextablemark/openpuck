@@ -6,6 +6,11 @@
 #             and at 100 (the web's), 200 (the ring 0 sprites reach their
 #             cells' edges: the per-pixel cell test) and 250: gradient pixels
 #             under one RGB565 step, dot pixels within two
+#   spectrum  the spectrum ring (listening) against its float reference at
+#             several band and voice levels, gains and flicker phases, over
+#             the glow and the rings only, and at ring gain 175; and the
+#             incremental frames with it fading in, following a voice and
+#             fading out: nothing left behind, every changed pixel invalidated
 #   seq       60 incremental frames, 8 stripes (the default), 4, 1, and rings
 #             only, and at scale 200: every changed pixel invalidated, no dot left behind
 #             (the canvas is the gradient as each band was drawn, plus this
@@ -16,7 +21,8 @@
 #             intro on activation and on a session start, the frozen hold and
 #             each ring's direction and speed
 #   golden    the case frames (glow and rings-only variants, default dot
-#             scale) against the SHA-256s in testdata/obk_home/states.sha256
+#             scale, the spectrum cases too) against the SHA-256s in
+#             testdata/obk_home/states.sha256
 #
 # With OBK_HOME_VIDEO set to the web's reference recording (1464x1158, 30 fps:
 # "Orb Animation.mov"), it also extracts the frames it needs into
@@ -64,6 +70,14 @@ $T --stripes 1 seq || fail=1
 $T --rings seq || fail=1
 $T --scale 200 seq || fail=1
 $T --scale 200 --rings seq || fail=1
+$T specparity || fail=1
+$T --rings specparity || fail=1
+$T --rings --gain 175 specparity || fail=1
+$T --spec seq || fail=1
+$T --rings --spec seq || fail=1
+$T --rings --gain 175 --spec seq || fail=1
+$T --stripes 1 --spec seq || fail=1
+$T --scale 200 --rings --spec seq || fail=1
 ./build/obk_home_face_test || fail=1
 
 VARIANTS="glow rings"

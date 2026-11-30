@@ -5,16 +5,21 @@
  *
  *   parity                every case below, device against reference: max and
  *                         mean RGB565 error, gradient and dot pixels apart
+ *   specparity            the spectrum ring over the rings, at several band
+ *                         levels, voice levels, gains and flicker phases
  *   seq                   60 incremental frames: every changed pixel inside an
  *                         invalidated area, no dot left behind, area count, and
- *                         (one stripe) the last frame equal to a fresh one
+ *                         (one stripe) the last frame equal to a fresh one; with
+ *                         --spec the spectrum ring fades in mid-way, follows a
+ *                         moving voice, and fades out again
  *   states DIR            the golden frames, DIR/<name>.rgb (RGB888)
  *   puck DIR              device and reference frames for the contact sheet
  *   web T INTRO E OUT     a 1464x1158 reference frame laid out as the video
  *   sheet VID OUT         the contact sheet from VID/f<frame>.rgb video frames
  *
  * Options before the mode: --rings (glow off), --stripes N (default 8), --scale
- * PCT (the dot scale, default 140); the defaults are Kconfig's.
+ * PCT (the dot scale, default 140), --gain PCT (ring gain, default 100), --spec
+ * (seq: drive the spectrum ring); the defaults are Kconfig's.
  * Writes RGB888 .rgb; obk_home.sh turns them into PNGs.
  */
 #include <math.h>
@@ -31,7 +36,9 @@
 static obk_home_cfg_t s_cfg = {
     .r_px = R_PX, .dot_scale_pct = 140, .glow_gain_pct = 100, .ring_gain_pct = 100,
     .glow = true, .stripes = 8, /* CONFIG_OPENBOT_HOME_GLOW_STRIPES's default */
+    .spectrum = true,           /* room only: it draws nothing until a frame asks */
 };
+static int s_seq_spec;
 
 static float dot_s(void)
 {
@@ -66,6 +73,11 @@ static obk_home_frame_t frame_at(double t, float eg, float er, float intro, floa
     obk_home_frame_t f = { .t = t, .e_glow = eg, .e_ring = er, .intro = intro };
     obk_home_rot_set(f.rot, t, rot_e);
     return f;
+}
+
+static ref_spec_t ref_spec_of(const obk_home_spec_t *g)
+{
+    return (ref_spec_t){ g->gain, g->low, g->mid, g->high, g->v, g->t, g->rot };
 }
 
 static uint16_t s_px[W * W];
@@ -120,6 +132,54 @@ static const pcase_t CASES[] = {
 #define TOL_GLOW 1.0
 #define TOL_DOT 2.0
 
+/* The device's s_px against the reference: full (every layer) and bare (the
+ * gradient alone); a pixel is a dot's where the two differ. */
+static int compare(const char *name, const float *full, const float *bare)
+{
+    double gmax = 0, dmax = 0, gsum = 0, dsum = 0, gbias = 0;
+    long gn = 0, dn = 0;
+    int dat[2] = { 0, 0 };
+    for (int y = 0; y < W; y++) {
+        for (int x = 0; x < W; x++) {
+            if (!in_glass(x, y)) {
+                continue;
+            }
+            const size_t i = (size_t)y * W + x;
+            const uint16_t v = s_px[i];
+            const int dev[3] = { v >> 11, (v >> 5) & 63, v & 31 };
+            const double mx[3] = { 31, 63, 31 };
+            int is_dot = 0;
+            for (int ch = 0; ch < 3; ch++) {
+                is_dot |= fabsf(full[i * 4 + ch] - bare[i * 4 + ch]) > 1e-6f;
+            }
+            for (int ch = 0; ch < 3; ch++) {
+                double ref = full[i * 4 + ch];
+                ref = ref > 1 ? 1 : ref;
+                const double e = dev[ch] - ref * mx[ch];
+                if (is_dot) {
+                    dsum += fabs(e);
+                    dn++;
+                    if (fabs(e) > dmax) {
+                        dmax = fabs(e);
+                        dat[0] = x;
+                        dat[1] = y;
+                    }
+                } else {
+                    gsum += fabs(e);
+                    gbias += e;
+                    gn++;
+                    gmax = fabs(e) > gmax ? fabs(e) : gmax;
+                }
+            }
+        }
+    }
+    const int bad = gmax >= TOL_GLOW || dmax > TOL_DOT;
+    printf("parity[%s%s,s%d] %s gradient max %.3f mean %.3f bias %+.4f | dots max %.3f mean %.3f (%ld px, worst at %d,%d)\n",
+           name, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct, bad ? "FAILED" : "ok", gmax, gn ? gsum / gn : 0,
+           gn ? gbias / gn : 0, dmax, dn ? dsum / dn : 0, dn / 3, dat[0], dat[1]);
+    return bad;
+}
+
 static int parity(void)
 {
     init_or_die();
@@ -134,48 +194,65 @@ static int parity(void)
         ref_render(&p, full);
         p.ring_gain = 0.0f;
         ref_render(&p, bare);
-        double gmax = 0, dmax = 0, gsum = 0, dsum = 0, gbias = 0;
-        long gn = 0, dn = 0;
-        int dat[2] = { 0, 0 };
-        for (int y = 0; y < W; y++) {
-            for (int x = 0; x < W; x++) {
-                if (!in_glass(x, y)) {
-                    continue;
-                }
-                const size_t i = (size_t)y * W + x;
-                const uint16_t v = s_px[i];
-                const int dev[3] = { v >> 11, (v >> 5) & 63, v & 31 };
-                const double mx[3] = { 31, 63, 31 };
-                int is_dot = 0;
-                for (int ch = 0; ch < 3; ch++) {
-                    is_dot |= fabsf(full[i * 4 + ch] - bare[i * 4 + ch]) > 1e-6f;
-                }
-                for (int ch = 0; ch < 3; ch++) {
-                    double ref = full[i * 4 + ch];
-                    ref = ref > 1 ? 1 : ref;
-                    const double e = dev[ch] - ref * mx[ch];
-                    if (is_dot) {
-                        dsum += fabs(e);
-                        dn++;
-                        if (fabs(e) > dmax) {
-                            dmax = fabs(e);
-                            dat[0] = x;
-                            dat[1] = y;
-                        }
-                    } else {
-                        gsum += fabs(e);
-                        gbias += e;
-                        gn++;
-                        gmax = fabs(e) > gmax ? fabs(e) : gmax;
-                    }
-                }
-            }
+        fail |= compare(k->name, full, bare);
+    }
+    free(full);
+    free(bare);
+    return fail;
+}
+
+/* ---------------- the spectrum ring ---------------- */
+
+typedef struct {
+    const char *name;
+    double t;
+    float e, intro;
+    obk_home_spec_t spec;
+} scase_t;
+
+/* While listening the rings' energy is 0.3 + 0.7 v; each case a different mix
+ * of bands, voice, gain (the fade), flicker phase and turn. */
+static const scase_t SCASES[] = {
+    { "spec_quiet", 21.3, 0.3f, 1.0f, { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.37f, 0.0f } },
+    { "spec_low", 33.1, 0.65f, 1.0f, { 1.0f, 0.9f, 0.3f, 0.1f, 0.5f, 1.3f, 0.21f } },
+    { "spec_high", 47.9, 0.72f, 1.0f, { 1.0f, 0.1f, 0.4f, 0.95f, 0.6f, 2.71f, 0.43f } },
+    { "spec_full", 58.2, 1.0f, 1.0f, { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 4.2f, 1.1f } },
+    { "spec_fade", 64.0, 0.5f, 1.0f, { 0.4f, 0.5f, 0.7f, 0.6f, 0.45f, 7.9f, 2.0f } },
+    { "spec_intro", 9.0, 0.6f, 0.7f, { 1.0f, 0.6f, 0.6f, 0.6f, 0.6f, 0.9f, 3.3f } },
+    { "spec_late", 900.7, 0.8f, 1.0f, { 1.0f, 0.4f, 0.8f, 0.7f, 0.8f, 97.3f, 5.9f } },
+};
+#define NSCASES (int)(sizeof SCASES / sizeof SCASES[0])
+
+static obk_home_frame_t spec_frame(const scase_t *k)
+{
+    obk_home_frame_t f = frame_at(k->t, k->e, k->e, k->intro, k->e);
+    f.spec = k->spec;
+    return f;
+}
+
+static int spec_parity(void)
+{
+    init_or_die();
+    float *full = malloc(sizeof(float) * 4 * W * W);
+    float *bare = malloc(sizeof(float) * 4 * W * W);
+    int fail = 0;
+    for (int c = 0; c < NSCASES; c++) {
+        const scase_t *k = &SCASES[c];
+        const obk_home_frame_t f = spec_frame(k);
+        compose_fresh(&f, s_px);
+        obk_home_stats_t st;
+        obk_home_last_stats(&st);
+        ref_params_t p = ref_for(&f, k->t, k->e);
+        ref_render(&p, full);
+        const ref_spec_t rs = ref_spec_of(&k->spec);
+        const int n = ref_spectrum(&p, &rs, full);
+        p.ring_gain = 0.0f;
+        ref_render(&p, bare);
+        if ((uint32_t)n != st.spec_n) {
+            printf("parity[%s] FAILED: %u spectrum dots on the device, %d in the reference\n", k->name, st.spec_n, n);
+            fail = 1;
         }
-        const int bad = gmax >= TOL_GLOW || dmax > TOL_DOT;
-        printf("parity[%s%s,s%d] %s gradient max %.3f mean %.3f bias %+.4f | dots max %.3f mean %.3f (%ld px, worst at %d,%d)\n",
-               k->name, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct, bad ? "FAILED" : "ok", gmax, gn ? gsum / gn : 0,
-               gn ? gbias / gn : 0, dmax, dn ? dsum / dn : 0, dn / 3, dat[0], dat[1]);
-        fail |= bad;
+        fail |= compare(k->name, full, bare);
     }
     free(full);
     free(bare);
@@ -196,6 +273,8 @@ static int seq(void)
     int fail = 0, max_areas = 0;
     double sum_inv = 0, sum_glow = 0, sum_dot = 0, sum_areas = 0;
     int n_loop = 0;
+    int spec_frames = 0;
+    double spec_px = 0, spec_inv = 0, spec_areas = 0;
     float eg = 0.0f, er = 0.0f;
     const float dt = 1.0f / 15.0f;
     obk_home_frame_t f = { 0 };
@@ -209,11 +288,33 @@ static int seq(void)
         obk_home_rot_advance(rot, eg, dt);
         f = (obk_home_frame_t){ .t = t, .e_glow = eg, .e_ring = er, .intro = intro };
         memcpy(f.rot, rot, sizeof rot);
+        if (s_seq_spec) {
+            /* Listening from frame 20 to 44: fades in over 4 frames with a
+             * moving voice, then out over 5, and stays off (nothing left). */
+            const float gain = i < 20 ? 0.0f : i < 45 ? fminf(1.0f, (i - 19) / 4.0f) : fmaxf(0.0f, 1.0f - (i - 44) / 5.0f);
+            const float v = (float)(0.5 + 0.5 * sin(i * 0.7));
+            f.spec = (obk_home_spec_t){ gain, v * 0.9f, (float)(0.5 + 0.5 * sin(i * 1.3)), 1.0f - v, v, i * dt,
+                                        0.04f * i * dt };
+        }
         memcpy(prev, s_px, sizeof prev);
         const int na = obk_home_compose(s_px, W, &f, areas, 26);
         obk_home_stats_t st;
         obk_home_last_stats(&st);
         max_areas = na > max_areas ? na : max_areas;
+        if (s_seq_spec) {
+            spec_frames += st.spec_n > 0;
+            spec_px += st.spec_px;
+            spec_inv += st.spec_inv_px;
+            spec_areas += st.spec_n > 0 ? st.spec_areas : 0;
+            if (f.spec.gain <= 0.0f && st.spec_n != 0) {
+                printf("seq[frame %d] FAILED: spectrum gain 0 but %u of its dots drawn\n", i, st.spec_n);
+                fail = 1;
+            }
+            if (f.spec.gain > 0.0f && st.spec_n == 0) {
+                printf("seq[frame %d] FAILED: spectrum gain %.2f but none of its dots drawn\n", i, (double)f.spec.gain);
+                fail = 1;
+            }
+        }
         if (intro >= 1.0f) {
             sum_inv += st.inv_px;
             sum_glow += st.glow_px;
@@ -268,6 +369,11 @@ static int seq(void)
            s_cfg.stripes, s_cfg.glow ? "" : ",rings", s_cfg.dot_scale_pct, fail ? "FAILED" : "ok", max_areas, sum_inv / n_loop,
            100.0 * sum_inv / n_loop / (W * W), sum_areas / n_loop, sum_glow / n_loop, sum_dot / n_loop,
            same < 0 ? "" : same ? "; last frame equals a fresh one" : "; last frame DIFFERS from a fresh one");
+    if (s_seq_spec) {
+        printf("seq[spectrum%s] %d frames with it up, a frame: %.0f of its dot px, %.0f px and %.1f areas more invalidated\n",
+               s_cfg.glow ? "" : ",rings", spec_frames, spec_frames ? spec_px / spec_frames : 0,
+               spec_frames ? spec_inv / spec_frames : 0, spec_frames ? spec_areas / spec_frames : 0);
+    }
     return fail;
 }
 
@@ -320,6 +426,14 @@ static int states(const char *dir)
         widen(s_px, rgb, W * W);
         char path[512];
         snprintf(path, sizeof path, "%s/%s.rgb", dir, k->name);
+        rc = write_file(path, rgb, sizeof rgb);
+    }
+    for (int c = 0; c < NSCASES && rc == 0; c++) {
+        const obk_home_frame_t f = spec_frame(&SCASES[c]);
+        compose_fresh(&f, s_px);
+        widen(s_px, rgb, W * W);
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s.rgb", dir, SCASES[c].name);
         rc = write_file(path, rgb, sizeof rgb);
     }
     return rc;
@@ -578,6 +692,10 @@ int main(int argc, char **argv)
             s_cfg.stripes = atoi(argv[++a]);
         } else if (strcmp(argv[a], "--scale") == 0 && a + 1 < argc) {
             s_cfg.dot_scale_pct = atoi(argv[++a]);
+        } else if (strcmp(argv[a], "--gain") == 0 && a + 1 < argc) {
+            s_cfg.ring_gain_pct = atoi(argv[++a]);
+        } else if (strcmp(argv[a], "--spec") == 0) {
+            s_seq_spec = 1;
         } else {
             fprintf(stderr, "unknown option %s\n", argv[a]);
             return 2;
@@ -589,6 +707,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(mode, "seq") == 0) {
         return seq();
+    }
+    if (strcmp(mode, "specparity") == 0) {
+        return spec_parity();
     }
     if (strcmp(mode, "states") == 0 && a + 1 < argc) {
         return states(argv[a + 1]);
@@ -604,7 +725,7 @@ int main(int argc, char **argv)
     if (strcmp(mode, "sheet") == 0 && a + 2 < argc) {
         return sheet(argv[a + 1], argv[a + 2]);
     }
-    fprintf(stderr, "usage: obk_home_tool [--rings] [--stripes N] [--scale PCT] "
-                    "parity | seq | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
+    fprintf(stderr, "usage: obk_home_tool [--rings] [--stripes N] [--scale PCT] [--gain PCT] [--spec] "
+                    "parity | specparity | seq | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
     return 2;
 }
