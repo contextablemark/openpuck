@@ -20,6 +20,9 @@
 #             session state, the rings' fast rise and the web's 5/s ease, the
 #             intro on activation and on a session start, the frozen hold and
 #             each ring's direction and speed
+#   caption   the speaking caption's logic (main/obk_caption.c): chunks by
+#             measured width, pacing by bytes, alignment to playback, the last
+#             sentence, barge-in, UTF-8
 #   golden    the case frames (glow and rings-only variants, default dot
 #             scale, the spectrum cases too) against the SHA-256s in
 #             testdata/obk_home/states.sha256
@@ -56,6 +59,8 @@ cc -O2 -std=gnu11 -Wall -Wextra -Werror -ffp-contract=off -DOBK_HOST_TEST \
     -DCONFIG_OPENBOT_HOME_INTRO_ON_SESSION=1 -DCONFIG_OPENBOT_HOME_PHASE_TIMING=1 \
     -Iobk_orb_stubs -I../main -I. -o build/obk_home_face_test \
     obk_home_face_test.c ../main/face_obk_home.c ../main/obk_home_raster.c obk_orb_stubs/lvgl_fake.c -lm
+# And the caption's logic on its own, with a stub font.
+cc -O2 -std=gnu11 -Wall -Wextra -Werror -I../main -o build/obk_caption_test obk_caption_test.c ../main/obk_caption.c
 
 fail=0
 $T parity || fail=1
@@ -79,6 +84,7 @@ $T --rings --gain 175 --spec seq || fail=1
 $T --stripes 1 --spec seq || fail=1
 $T --scale 200 --rings --spec seq || fail=1
 ./build/obk_home_face_test || fail=1
+./build/obk_caption_test || fail=1
 
 VARIANTS="glow rings"
 for v in $VARIANTS; do
