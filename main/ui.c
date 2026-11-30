@@ -510,9 +510,15 @@ static inline lv_area_t signal_box(void)
 
 /* ---------------- faces ---------------- */
 
+#if CONFIG_OPENBOT_ORB
+extern const ui_face_t ui_face_obk_orb;   /* openbot-puck hook */
+#endif
 static const ui_face_t *const s_faces[] = {
     &ui_face_orb,
     &ui_face_spectrum,
+#if CONFIG_OPENBOT_ORB
+    &ui_face_obk_orb,   /* openbot-puck hook */
+#endif
 };
 #define FACE_COUNT (sizeof(s_faces) / sizeof(s_faces[0]))
 
