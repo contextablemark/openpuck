@@ -23,6 +23,7 @@
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
 #include "obk_home_caption.h"
 #include "ui_fonts.h"
+#include "ui_tone.h"
 #endif
 
 /* The playback ring, as the caption reads it (audio_io.c on the device), and
@@ -121,6 +122,24 @@ static int not_field(lv_obj_t *canvas, int x0, int y0, int x1, int y1)
 }
 
 #define CAP(c) not_field(c, 60, 205, 405, 260)
+
+/* The box of every pixel that is not the field alone (the caption's ink). */
+static void ink_box(lv_obj_t *canvas, lv_area_t *b)
+{
+    const uint16_t *want = field_want();
+    const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+    *b = (lv_area_t){ 466, 466, -1, -1 };
+    for (int y = 0; y < 466; y++) {
+        for (int x = 0; x < 466; x++) {
+            if (px[y * 466 + x] != want[y * 466 + x]) {
+                b->x1 = x < b->x1 ? x : b->x1;
+                b->y1 = y < b->y1 ? y : b->y1;
+                b->x2 = x > b->x2 ? x : b->x2;
+                b->y2 = y > b->y2 ? y : b->y2;
+            }
+        }
+    }
+}
 #define ALL(c) not_field(c, 0, 0, 465, 465)
 #endif
 
@@ -169,10 +188,18 @@ static void caption_tests(lv_obj_t *canvas, double dt)
     }
     obk_home_caption_last_stats(&cs);
     check(steady, "the line holds while the glow's stripes pass under it", CAP(canvas), lit);
-    check(obk_home_caption_centre(status, "volume 5") == false && CAP(canvas) == lit,
-          "a flashed status takes the centre back", 0, 0);
     frame(dt);
-    check(CAP(canvas) == 0, "and the caption gives way the next frame, nothing left", CAP(canvas), 0);
+    const int up = CAP(canvas);
+    lv_area_t ink;
+    ink_box(canvas, &ink);
+    lvgl_fake_reset_invalidations();
+    check(up == lit && obk_home_caption_centre(status, "volume 5") == false && CAP(canvas) == 0 &&
+              ALL(canvas) == 0,
+          "a flashed status takes the centre back in the frame it shows, nothing left", up, lit);
+    const lv_area_t *ia;
+    const int nia = lvgl_fake_areas(&ia);
+    check(nia == 1 && ia[0].x1 <= ink.x1 && ia[0].x2 >= ink.x2 && ia[0].y1 <= ink.y1 && ia[0].y2 >= ink.y2,
+          "its box invalidated as it comes off", nia, 1);
     lv_obj_remove_flag(status, LV_OBJ_FLAG_HIDDEN);
     obk_home_caption_centre(status, "speaking");
     frame(dt);
@@ -327,19 +354,9 @@ static void caption_width_tests(double dt)
     s_fill += 90000 - 3 * per_frame;
     frame(dt);
     obk_home_caption_centre(status, "speaking");
-    const uint16_t *want = field_want();
-    const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
-    int x0 = 466, y0 = 466, x1 = -1, y1 = -1;
-    for (int y = 0; y < 466; y++) {
-        for (int x = 0; x < 466; x++) {
-            if (px[y * 466 + x] != want[y * 466 + x]) {
-                x0 = x < x0 ? x : x0;
-                y0 = y < y0 ? y : y0;
-                x1 = x > x1 ? x : x1;
-                y1 = y > y1 ? y : y1;
-            }
-        }
-    }
+    lv_area_t ink;
+    ink_box(canvas, &ink);
+    const int x0 = ink.x1, y0 = ink.y1, x1 = ink.x2, y1 = ink.y2;
     const double r0 = CONFIG_OPENBOT_HOME_R_PX, ds = r0 / 200.0 * CONFIG_OPENBOT_HOME_DOT_SCALE_PCT / 100.0;
     const double clear = r0 * 1.03 * 1.08 * 0.96 - 0.006 * r0 * 1.03 - 3.5 * ds;
     double far = 0;
@@ -357,6 +374,143 @@ static void caption_width_tests(double dt)
     s_ctx.amp = 0.0f;
     frames(10, dt);
     check(ALL(canvas) == 0, "faded, nothing left", ALL(canvas), 0);
+}
+
+/* The caption's ink for a tint as RGB565: what a glyph's fully covered pixels
+ * are at full opacity, whatever is under them (face_obk_home.c's
+ * caption_ink(), then obk_home_caption.c's channels and rounding). */
+static uint16_t cap_ink565(uint32_t tint)
+{
+    const uint32_t ink = ui_tone_ink(tint & 0xFFFFFFu), w = CONFIG_OPENBOT_HOME_CAPTION_WHITE_PCT;
+    uint32_t ch[3];
+    static const uint32_t MAX[3] = { 31, 63, 31 };
+    for (int i = 0; i < 3; i++) {
+        const uint32_t c = (ink >> (16 - 8 * i)) & 0xFF, lifted = c + ((255 - c) * w + 50) / 100;
+        ch[i] = ((lifted * MAX[i] * 256 + 127) / 255 + 128) >> 8;
+    }
+    return (uint16_t)((ch[0] << 11) | (ch[1] << 5) | ch[2]);
+}
+
+static int count_px(lv_obj_t *canvas, uint16_t v)
+{
+    const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+    int n = 0;
+    for (int y = 205; y <= 260; y++) {
+        for (int x = 60; x <= 405; x++) {
+            n += px[y * 466 + x] == v;
+        }
+    }
+    return n;
+}
+
+/* The colour changing while a line is up (the user picks another): the line
+ * is redrawn in the new ink at once, nothing of the old left. */
+static void caption_tint_tests(double dt)
+{
+    const uint32_t per_frame = (uint32_t)(32000 * dt);
+    const uint32_t A = 0xE042FFu, B = 0x00B2FFu; /* fuchsia, glass */
+    lv_obj_t *canvas = s_ctx.canvas;
+    lv_obj_t *status = lvgl_fake_canvas(4, 4);
+    s_ctx.tint_rgb = A;
+    obk_home_caption_text("assistant", "Mostly sunny.");
+    s_queued += 60000;
+    s_fill += 60000 - 3 * per_frame;
+    frame(dt);
+    obk_home_caption_centre(status, "speaking");
+    const int a0 = count_px(canvas, cap_ink565(A));
+    check(a0 > 50 && count_px(canvas, cap_ink565(B)) == 0, "a line up in the first colour's ink", a0, 50);
+    s_ctx.tint_rgb = B;
+    s_fill -= 100; /* the same line */
+    frame(dt);
+    obk_home_caption_centre(status, "speaking");
+    const int a1 = count_px(canvas, cap_ink565(A)), b1 = count_px(canvas, cap_ink565(B));
+    check(a1 == 0 && b1 == a0, "a new colour mid-line: redrawn in its ink at once, none of the old", b1, a0);
+    s_fill = 0;
+    frames(10, dt);
+    check(ALL(canvas) == 0, "faded, nothing left", ALL(canvas), 0);
+    s_ctx.tint_rgb = 0;
+}
+
+/* A new session starts (audio_io_reset(): the counters back to 0) and its
+ * first sentence arrives before the face draws a frame (the idle clock
+ * swiped up over it, or just the next frame not yet due): it is the new
+ * session's, kept and shown when its audio plays, not cleared as the old
+ * session's. */
+static void session_turn_tests(double dt)
+{
+    const uint32_t per_frame = (uint32_t)(32000 * dt);
+    lv_obj_t *canvas = s_ctx.canvas;
+    lv_obj_t *status = lvgl_fake_canvas(4, 4);
+    check(s_queued > 100000, "an old session's counters, well along", s_queued, 100000);
+    s_queued = 0;
+    s_fill = 0;
+    obk_home_caption_text("assistant", "Hello again.");
+    s_queued += 30000;
+    s_fill += 30000;
+    int shown = 0;
+    for (int i = 0; i < 6; i++) {
+        s_fill -= per_frame;
+        frame(dt);
+        obk_home_caption_centre(status, "speaking");
+        shown += CAP(canvas) > 0;
+    }
+    check(shown >= 3, "the new session's first sentence shows when its audio plays", shown, 4);
+    s_fill = 0;
+    frames(10, dt);
+    check(ALL(canvas) == 0, "faded, nothing left", ALL(canvas), 0);
+}
+
+/* The pinned caption frames (the board's config): a fresh face, a session,
+ * a line up in fuchsia; then the next sentence's first line in glass, mid-
+ * fade as the ring runs dry. */
+static int caption_golden(lv_obj_t *canvas, const char *dir)
+{
+    const double dt = 1.0 / 15.0;
+    const uint32_t per_frame = (uint32_t)(32000 * dt);
+    lv_obj_t *status = lvgl_fake_canvas(4, 4);
+    static uint8_t rgb[466 * 466 * 3];
+    s_now = 1000000;
+    s_ctx = (ui_render_ctx_t){ .canvas = canvas, .tint_rgb = 0xE042FFu };
+    s_ctx.behaviour = UI_BEHAVIOUR_IDLE;
+    frames(30, dt);
+    s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
+    s_ctx.source = UI_SRC_AGENT;
+    s_ctx.amp = 0.4f;
+    obk_home_caption_text("assistant", "Tomorrow looks lovely, with sunshine all afternoon.");
+    s_queued = 70000;
+    s_fill = 70000;
+    int rc = 0;
+    for (int i = 0; i < 2; i++) {
+        for (int k = 0; k < 4; k++) {
+            s_fill -= per_frame;
+            frame(dt);
+            obk_home_caption_centre(status, "speaking");
+        }
+        if (i == 1) {
+            s_ctx.tint_rgb = 0x00B2FFu;
+            obk_home_caption_text("assistant", "Bring a hat.");
+            s_queued += 20000;
+            s_fill = 20000 - 3 * per_frame;
+            frame(dt);
+            obk_home_caption_centre(status, "speaking");
+            s_fill = 0;
+            frames(2, dt);
+        }
+        const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+        for (int p = 0; p < 466 * 466; p++) {
+            rgb[p * 3 + 0] = (uint8_t)(((px[p] >> 11) & 0x1F) * 255 / 31);
+            rgb[p * 3 + 1] = (uint8_t)(((px[p] >> 5) & 0x3F) * 255 / 63);
+            rgb[p * 3 + 2] = (uint8_t)((px[p] & 0x1F) * 255 / 31);
+        }
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s.rgb", dir, i == 0 ? "caption_line_fuchsia" : "caption_fade_glass");
+        FILE *o = fopen(path, "wb");
+        rc |= o == NULL || fwrite(rgb, 1, sizeof rgb, o) != sizeof rgb;
+        if (o != NULL) {
+            fclose(o);
+        }
+    }
+    return rc;
 }
 #endif
 
@@ -381,8 +535,13 @@ int main(int argc, char **argv)
         return idle_movie(canvas, (uint32_t)strtoul(argv[2], NULL, 16));
     }
 #endif
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+    if (argc == 3 && strcmp(argv[1], "--golden-caption") == 0) {
+        return caption_golden(canvas, argv[2]);
+    }
+#endif
     if (argc > 1) {
-        fprintf(stderr, "usage: obk_home_face_test [--golden DIR | --sheet DIR | --movie RRGGBB]\n");
+        fprintf(stderr, "usage: obk_home_face_test [--golden DIR | --golden-caption DIR | --sheet DIR | --movie RRGGBB]\n");
         return 2;
     }
     s_ctx.stopped = true;
@@ -510,6 +669,10 @@ int main(int argc, char **argv)
     muted_turn_tests(dt);
     printf("face (the caption's width):\n");
     caption_width_tests(dt);
+    printf("face (the caption's colour):\n");
+    caption_tint_tests(dt);
+    printf("face (a new session's first sentence):\n");
+    session_turn_tests(dt);
 #endif
 
     printf("face %s\n", s_fail ? "FAILED" : "ok");

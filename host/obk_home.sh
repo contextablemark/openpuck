@@ -48,8 +48,10 @@
 #             measured width, pacing by bytes, alignment to playback, the last
 #             sentence, barge-in, UTF-8
 #   golden    the case frames (glow and rings-only variants, default dot
-#             scale, the spectrum and idle cases too, and the idle clock with
-#             its time as the board draws it) against the SHA-256s in
+#             scale, the spectrum and idle cases too; the same as the board
+#             draws them, rings only at gain 175; the idle clock with its time
+#             and the low-battery mark as the board draws it; and the board's
+#             caption, a line up and one fading) against the SHA-256s in
 #             testdata/obk_home/states.sha256
 #
 # With OBK_HOME_VIDEO set to the web's reference recording (1464x1158, 30 fps:
@@ -144,12 +146,14 @@ $T --scale 200 --rings --idle seq || fail=1
 ./build/obk_home_face_board_i200 || fail=1
 ./build/obk_caption_test || fail=1
 
-VARIANTS="glow rings idle"
+VARIANTS="glow rings board idle face"
 for v in $VARIANTS; do
     rm -rf "$OUT/$v"
     mkdir -p "$OUT/$v"
     case $v in
     rings) $T --rings states "$OUT/$v" ;;
+    board) $T --rings --gain 175 states "$OUT/$v" ;;
+    face) ./build/obk_home_face_board_r179 --golden-caption "$OUT/$v" || fail=1 ;;
     idle) ./build/obk_home_face_board_r179 --golden "$OUT/$v" || fail=1 ;;
     *) $T states "$OUT/$v" ;;
     esac

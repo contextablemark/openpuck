@@ -139,8 +139,11 @@ menu "OpenBot Puck spike (Milestone 1)"
             rings of dots turning slowly), centred on the panel, lit by the
             voice. The face is added to the upstream "Default display face"
             choice (UI_DEFAULT_FACE_CHOICE) as "OpenBot home"; select it
-            there to make it the default face. It uses about 0.1 MB of PSRAM
-            once shown.
+            there to make it the default face. Once shown it takes, in PSRAM:
+            about 129 kB for the field as the board runs it (the rings alone,
+            OPENBOT_HOME_GLOW off, with room for the spectrum ring), 298 kB
+            with the glow; plus about 40 kB for the speaking caption and
+            84 kB for the idle clock's text, when those are on.
 
     config OPENBOT_HOME_R_PX
         int "Home field R (pixels)"
@@ -253,8 +256,9 @@ menu "OpenBot Puck spike (Milestone 1)"
             (periwinkle), each flickering at its own constant tempo, in the
             rings' dot profile and palette. It fades in and out in a quarter
             of a second. Not drawn at all outside listening, so the other
-            states cost what they did. Room for its sprites is about 90 kB
-            more PSRAM.
+            states cost what they did. Room for its sprites is about 40 kB
+            more PSRAM (86 kB with the glow, which copies aside what every
+            dot covers).
 
     config OPENBOT_HOME_SPEAK_CAPTION
         bool "Home field: a live caption while the puck speaks"
@@ -270,9 +274,11 @@ menu "OpenBot Puck spike (Milestone 1)"
             shown when its audio reaches the speaker, not when its text
             arrives, and its lines are paced across its audio by their
             length; the last line fades out when the speech ends, and
-            barge-in, an interrupt or a stopped session clear it at once. The
-            user's words are never shown. A status confirmation flashed while
-            it speaks takes the centre back. About 40 kB of PSRAM once shown.
+            barge-in, an interrupt or a stopped session clear it at once; the
+            rest of an interrupted turn is never shown. The user's words are
+            never shown. A status confirmation flashed while it speaks takes
+            the centre back in the frame it appears. About 40 kB of PSRAM
+            once shown.
 
     config OPENBOT_HOME_CAPTION_WHITE_PCT
         int "Caption: how far its colour is lifted towards white (%)"

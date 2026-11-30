@@ -36,8 +36,9 @@ void obk_home_caption_flush(void);
  * ui.c's update_status_shown(), every frame: word is what the centre status
  * label would say. The caption owns the centre only while that word is
  * "speaking" -- a flashed confirmation or any other status wins, and the
- * caption gives way -- and then this keeps the label hidden and returns true
- * (the caller decides nothing more). False leaves the label to ui.c.
+ * caption gives way, in the same frame -- and then this keeps the label
+ * hidden and returns true (the caller decides nothing more). False leaves the
+ * label to ui.c.
  */
 bool obk_home_caption_centre(lv_obj_t *status, const char *word);
 

@@ -25,10 +25,13 @@
  * already in flash) -- not through an LVGL layer, whose finish invalidates
  * the whole canvas, and not as a label object, which would float over every
  * other screen and face. What it covers is copied aside first and put back
- * before the next frame's field is drawn, so it nests with the dots' own
- * copy-aside erase (it is drawn after them and erased before them) and leaves
- * nothing behind. Only its own box is invalidated, and only on a frame where
- * the line or its opacity changes, or the field redrew rows under it.
+ * before the next frame's field is drawn, so it nests with the dots' erase
+ * (it is drawn after them and put back before them, and is kept inside the
+ * radius ring 0's dots never reach, caption_maxw()) and leaves nothing
+ * behind. Only its own box is invalidated, and only on a frame where the line
+ * or its opacity changes, or the field redrew rows under it. A status word
+ * other than "speaking" takes the line off in the frame it appears
+ * (obk_home_caption_centre()).
  *
  * THE FADE. A line replaces the last at once. When the speech ends (the ring
  * has run dry) the last line fades out over FADE_S; a clear, the user
@@ -84,6 +87,7 @@ typedef struct {
 
 typedef struct {
     obk_cap_store_t shared; /* written by the hooks, under the lock */
+    uint32_t seen_q;        /* the playback counter as last read, under the lock */
     obk_cap_store_t local;  /* the LVGL task's copy */
     obk_cap_reader_t rd;
     char line[OBK_CAP_LINE];  /* this frame's */
@@ -112,7 +116,8 @@ static box_t s_inv;           /* this frame's box to invalidate; empty x0 > x1 *
 static uint32_t s_last_queued;
 static int64_t s_arrived_us;
 static bool s_rendered;       /* the face drew this frame (for the status hook) */
-static volatile bool s_centre_free = true;
+static bool s_centre_free = true; /* the status word last said "speaking" */
+static lv_obj_t *s_canvas;    /* the face's, as the last frame drew the line into it */
 static int64_t s_t0;
 static obk_home_caption_stats_t s_st;
 
@@ -202,14 +207,16 @@ static uint32_t draw_line(uint16_t *px, int32_t stride, const char *line, int pe
                     if (a4 == 0 || y < b->y0 || y > b->y1 || xx < b->x0 || xx > b->x1) {
                         continue;
                     }
-                    /* a in 0..256: the glyph's coverage times the opacity. */
-                    const uint32_t a = (a4 * 17u * opa * 257u + 32768u) >> 16;
+                    /* a in 0..256: the glyph's coverage times the opacity,
+                     * 256 for both full; the blend rounds to nearest (as the
+                     * idle clock's text, obk_home_idle.c). */
+                    const uint32_t a = (a4 * 17u * opa * 256u + 32512u) / 65025u;
                     uint16_t *o = &px[(size_t)y * stride + xx];
                     const uint32_t v = *o;
                     const int32_t r5 = (int32_t)(v >> 11), g6 = (int32_t)((v >> 5) & 0x3F), b5 = (int32_t)(v & 0x1F);
-                    const int32_t nr = r5 + ((((int32_t)cr - (r5 << 8)) * (int32_t)a) >> 16);
-                    const int32_t ng = g6 + ((((int32_t)cg - (g6 << 8)) * (int32_t)a) >> 16);
-                    const int32_t nb = b5 + ((((int32_t)cb - (b5 << 8)) * (int32_t)a) >> 16);
+                    const int32_t nr = r5 + ((((int32_t)cr - (r5 << 8)) * (int32_t)a + 32768) >> 16);
+                    const int32_t ng = g6 + ((((int32_t)cg - (g6 << 8)) * (int32_t)a + 32768) >> 16);
+                    const int32_t nb = b5 + ((((int32_t)cb - (b5 << 8)) * (int32_t)a + 32768) >> 16);
                     *o = (uint16_t)((nr << 11) | (ng << 5) | nb);
                     n++;
                 }
@@ -254,6 +261,25 @@ static void inv_add(const box_t *b)
 
 /* ---------------- hooks ---------------- */
 
+/*
+ * Under the lock, queued read under it too: counters lower than last read are
+ * a new session's (audio_io_reset()), and what the store holds is the last
+ * one's. Whichever side reads them first clears it -- the text hook, ahead of
+ * the new session's first sentence, or a frame -- so a sentence of the new
+ * session is never taken for an old one, however long the face goes without
+ * a frame (the idle clock swiped up over it). Returns queued.
+ */
+static uint32_t read_queued(cap_t *c)
+{
+    uint32_t queued = 0;
+    audio_io_stats(&queued, NULL, NULL);
+    if (queued < c->seen_q) {
+        obk_cap_clear(&c->shared);
+    }
+    c->seen_q = queued;
+    return queued;
+}
+
 void obk_home_caption_text(const char *role, const char *content)
 {
     cap_t *c = cap_get();
@@ -263,10 +289,8 @@ void obk_home_caption_text(const char *role, const char *content)
     if (audio_io_playback_muted()) {
         return; /* an interrupted turn's: its audio is being dropped too */
     }
-    uint32_t queued = 0;
-    audio_io_stats(&queued, NULL, NULL);
     CAP_LOCK();
-    obk_cap_push(&c->shared, content, queued);
+    obk_cap_push(&c->shared, content, read_queued(c));
     CAP_UNLOCK();
 }
 
@@ -286,6 +310,13 @@ bool obk_home_caption_centre(lv_obj_t *status, const char *word)
     s_centre_free = word != NULL && strcmp(word, "speaking") == 0;
     const bool mine = s_rendered;
     s_rendered = false;
+    if (mine && s_drawn && !s_centre_free && s_canvas != NULL) {
+        /* This frame's word (a flashed confirmation, or the session moving
+         * on) takes the centre now, not a frame late: the line drawn this
+         * frame comes off before the frame is flushed, and comes back when
+         * the word says "speaking" again. */
+        obk_home_caption_hide(s_canvas);
+    }
     if (!mine || !s_drawn || !s_centre_free || status == NULL) {
         return false;
     }
@@ -348,9 +379,9 @@ void obk_home_caption_set_ink(uint32_t rgb)
         return;
     }
     s_col_rgb = rgb;
-    s_col[0] = (uint16_t)(((rgb >> 16) & 0xFF) * 31 * 256 / 255);
-    s_col[1] = (uint16_t)(((rgb >> 8) & 0xFF) * 63 * 256 / 255);
-    s_col[2] = (uint16_t)((rgb & 0xFF) * 31 * 256 / 255);
+    s_col[0] = (uint16_t)((((rgb >> 16) & 0xFF) * 31 * 256 + 127) / 255);
+    s_col[1] = (uint16_t)((((rgb >> 8) & 0xFF) * 63 * 256 + 127) / 255);
+    s_col[2] = (uint16_t)(((rgb & 0xFF) * 31 * 256 + 127) / 255);
     s_recolour = true;
 }
 
@@ -391,17 +422,12 @@ void obk_home_caption_before(lv_obj_t *canvas, int64_t now_us, float dt, bool al
         return;
     }
     s_t0 = esp_timer_get_time();
-    uint32_t queued = 0;
-    audio_io_stats(&queued, NULL, NULL);
+    CAP_LOCK();
+    const uint32_t queued = read_queued(c);
+    CAP_UNLOCK();
     const uint32_t fill = (uint32_t)audio_io_ring_fill();
     if (queued != s_last_queued) {
         s_arrived_us = now_us;
-        if (queued < s_last_queued) {
-            /* A new session's counters: the sentences kept are the last one's. */
-            CAP_LOCK();
-            obk_cap_clear(&c->shared);
-            CAP_UNLOCK();
-        }
         s_last_queued = queued;
     }
     /* A copy of the sentences when they have changed: a few kB, rarely. */
@@ -458,6 +484,7 @@ void obk_home_caption_after(lv_obj_t *canvas)
     if (c == NULL || buf == NULL || buf->data == NULL) {
         return;
     }
+    s_canvas = canvas;
     uint16_t *px = (uint16_t *)buf->data;
     const int32_t stride = (int32_t)(buf->header.stride / sizeof(uint16_t));
     if (s_drawn && obk_home_rows_redrawn(s_box.y0, s_box.y1)) {

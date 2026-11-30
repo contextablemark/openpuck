@@ -561,8 +561,10 @@ static void idle_tests(lv_obj_t *canvas)
     obk_home_idle_text_last_stats(&is);
     lv_area_t box1;
     obk_home_idle_text_box(&box1);
-    check(is.areas == 0 && is.px == 0 && memcmp(&box0, &box1, sizeof box0) == 0,
-          "the same minute: the time not touched", is.areas, 0);
+    /* (With the glow, unless a stripe was redrawn under it.) */
+    const uint32_t under = obk_home_rows_redrawn(box1.y1, box1.y2);
+    check(is.areas == under && (under || is.px == 0) && memcmp(&box0, &box1, sizeof box0) == 0,
+          "the same minute: the time not touched", is.areas, under);
     check(uncovered(canvas) == 0, "every changed pixel invalidated", uncovered(canvas), 0);
 
     /* Each a change the time must follow, without leaving the last behind. */
@@ -745,6 +747,25 @@ static void idle_tests(lv_obj_t *canvas)
     f = frame(dt_face);
     check(f->intro == 1.0f && f->dim == 0.0f, "woken with no session: no intro, full gain", f->intro, 1.0);
     check(whole_invalidated() && ALL(canvas) == 0, "drawn whole, nothing of the ring left", ALL(canvas), 0);
+
+    /* The face just switched to (the intro from 0), and the clock up at
+     * once over something that owned the screen: the time at full opacity
+     * while the intro grows the glow on alternate rows each frame. The time
+     * is drawn once and kept: each frame puts back the rows the glow did not
+     * redraw and blends again only over those it did, never twice. */
+    printf("idle (over a ring, while the intro plays):\n");
+    ui_face_obk_home.activate();
+    w = (idle_want_t){ 10, 10, false, "", TINT_FUCHSIA };
+    obk_home_idle_owner(true, true);
+    int intro_frames = 0, right = 1;
+    for (int i = 0; i < 14; i++) {
+        f = iframe(dt, &w);
+        if (i > 0 && f->intro < 0.8f) {
+            intro_frames++;
+            right &= idle_right(canvas, &w, 255, "intro, alternate rows");
+        }
+    }
+    check(intro_frames >= 5 && right, "the time right on every frame of the intro", intro_frames, 5);
 }
 
 /* ---------------- pictures ---------------- */

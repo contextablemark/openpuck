@@ -132,11 +132,13 @@ typedef struct {
 void obk_cap_reader_init(obk_cap_reader_t *rd);
 
 /*
- * One frame, under the store's lock: queued is every byte of agent audio put
- * in the ring this session, fill what is still in it, and arriving whether
- * queued is still growing. Fills *out and line, a buffer of OBK_CAP_LINE
- * bytes the view's line points into. May drop sentences the playback has
- * passed from the store.
+ * One frame: queued is every byte of agent audio put in the ring this
+ * session, fill what is still in it, and arriving whether queued is still
+ * growing. Fills *out and line, a buffer of OBK_CAP_LINE bytes the view's
+ * line points into. May drop sentences the playback has passed from the
+ * store, and clears it when queued falls, so st must be the caller's alone
+ * for the call: obk_home_caption.c passes its own copy of the shared store,
+ * taken under the lock, never the shared one.
  */
 void obk_cap_update(obk_cap_reader_t *rd, obk_cap_store_t *st, uint32_t queued, uint32_t fill, bool arriving,
                     const obk_cap_cfg_t *cfg, char *line, obk_cap_view_t *out);

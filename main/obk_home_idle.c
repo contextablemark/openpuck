@@ -29,7 +29,8 @@
  * the whole canvas, and not as label objects, which would float over the
  * stopwatch and the ring screen. What the text covers is copied aside first
  * and put back before anything else changes under it, so it nests with the
- * dots' own copy-aside erase (drawn after them, erased before them). Only its
+ * dots' erase (drawn after them, put back before them, and clear of ring 0's
+ * dots). Only its
  * own box is invalidated, and only on a frame where it changes or the field
  * redrew rows under it (the glow's stripes; never with the rings alone, whose
  * inner edge is about 180 px from the centre at R 179, the text's corners

@@ -230,6 +230,22 @@ static void playback_tests(void)
     check(v.line != NULL && strcmp(v.line, "Clear skies, a") != 0, "arrived (40000 bytes in all): paced over those");
     (void)s0;
 
+    /* Still arriving, past its characters' length (21 x 2400): its end is
+     * what has arrived, and moves out as more does. A line shown stays shown:
+     * the pacing never takes the caption back to an earlier line. */
+    obk_cap_clear(&st);
+    view(1);
+    drained = queued;
+    obk_cap_push(&st, "Tomorrow looks lovely.", queued);
+    queued += 60000;
+    play(3840 + 42000); /* 42000 of 60000: past "Tomorrow looks"'s 14/21 */
+    v = view(1);
+    check_str(v.line, "lovely.", "arriving, 60000 bytes in: the second line at 42000");
+    queued += 20000; /* 80000 in: 42000 is now short of 14/21 of it */
+    v = view(1);
+    check(v.line != NULL && strcmp(v.line, "lovely.") == 0 && !v.changed,
+          "more arrives, the end moves out: the line never goes back");
+
     /* Barge-in mid-sentence: the ring is flushed, the store cleared, and the
      * reply's audio still in flight queues again: it must not bring it back. */
     obk_cap_push(&st, "This is a long answer that the user interrupts.", queued);
