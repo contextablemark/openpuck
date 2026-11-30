@@ -16,6 +16,10 @@
  *                         moving voice, and fades out again; with --idle the
  *                         idle clock's rings dim and drift (faster than they
  *                         do, to move every frame)
+ *   overlay               ink drawn over ring 0 after the field, as ui.c's rim
+ *                         word and Wi-Fi bars are, then wiped: none of it
+ *                         comes back (the rings alone: from the next frame;
+ *                         the glow: within a stripe cycle)
  *   states DIR            the golden frames, DIR/<name>.rgb (RGB888)
  *   puck DIR              device and reference frames for the contact sheet
  *   web T INTRO E OUT     a 1464x1158 reference frame laid out as the video
@@ -444,6 +448,83 @@ static int seq(void)
     return fail;
 }
 
+/* ---------------- an overlay over the rings, then wiped ---------------- */
+
+/*
+ * ui.c draws over the face's canvas after it (the rim's status word, the
+ * Wi-Fi bars) and wipes that with black when it goes. A box of overlay ink
+ * across ring 0 at 12 o'clock (where the rim's word sits) for 20 frames, then
+ * wiped once: with the rings alone the very next frame is black plus that
+ * frame's dots, and stays so for 600 frames (40 s); with the glow, the
+ * gradient as drawn plus the dots within a stripe cycle (cfg.stripes frames)
+ * and from then on. Never any of the overlay's ink again.
+ */
+static int overlay(void)
+{
+    init_or_die();
+    static uint16_t want[W * W];
+    lv_area_t areas[32];
+    const uint16_t INK = 0xF81F;
+    const int bx0 = 233 - 50, bx1 = 233 + 50, by0 = 233 - 200, by1 = 233 - 170;
+    memset(s_px, 0, sizeof s_px);
+    obk_home_restart();
+    obk_home_frame_t f = { .t = 7.0, .e_glow = 0.3f, .e_ring = 0.3f, .intro = 1.0f };
+    obk_home_rot_set(f.rot, 7.0, 0.3f);
+    const int wipe = 20, after = 600;
+    const int limit = s_cfg.glow ? s_cfg.stripes : 1; /* frames after the wipe it may take */
+    int fail = 0, clean_from = -1, worst_ink = 0, covered = 0;
+    for (int i = 0; i <= wipe + after; i++) {
+        f.t += 1.0 / 15.0;
+        obk_home_rot_advance(f.rot, 0.3f, 1.0f / 15.0f);
+        obk_home_compose(s_px, W, &f, areas, 26);
+        if (i < wipe) {
+            for (int y = by0; y <= by1; y++) {
+                for (int x = bx0; x <= bx1; x++) {
+                    covered += s_px[y * W + x] != 0 && s_px[y * W + x] != INK && i == wipe - 1;
+                    s_px[y * W + x] = INK;
+                }
+            }
+            continue;
+        }
+        if (i == wipe) {
+            for (int y = by0; y <= by1; y++) {
+                memset(&s_px[y * W + bx0], 0, (size_t)(bx1 - bx0 + 1) * sizeof(uint16_t));
+            }
+            continue;
+        }
+        /* The field alone: the gradient as drawn (or black) and this frame's dots. */
+        const uint16_t *g = obk_home_test_glow();
+        for (int y = 0; y < W; y++) {
+            for (int x = 0; x < W; x++) {
+                want[y * W + x] = (g != NULL && in_glass(x, y)) ? g[y * W + x] : 0;
+            }
+        }
+        obk_home_test_redots(want, W, &f);
+        int ink = 0, off = 0;
+        for (int p = 0; p < W * W; p++) {
+            ink += s_px[p] == INK;
+            off += s_px[p] != want[p];
+        }
+        worst_ink = ink > worst_ink ? ink : worst_ink;
+        const int k = i - wipe;
+        if (off == 0) {
+            clean_from = clean_from < 0 ? k : clean_from;
+        } else if (clean_from >= 0 || k >= limit) {
+            if (!fail) {
+                printf("overlay[frame %d after the wipe] FAILED: %d px off the field (%d of them the overlay's ink)\n", k,
+                       off, ink);
+            }
+            fail = 1;
+        }
+    }
+    fail |= clean_from < 0 || clean_from > limit || covered == 0;
+    printf("overlay[%s,gain %d] %s (the field drew %d px into its box on its last frame; after the wipe the field alone from frame %d "
+           "on, allowed %d; at most %d px of its ink on a frame)\n",
+           s_cfg.glow ? "glow" : "rings", s_cfg.ring_gain_pct, fail ? "FAILED" : "ok", covered, clean_from, limit,
+           worst_ink);
+    return fail;
+}
+
 /* ---------------- pictures ---------------- */
 
 static void widen(const uint16_t *px, uint8_t *rgb, int n)
@@ -785,6 +866,9 @@ int main(int argc, char **argv)
     if (strcmp(mode, "seq") == 0) {
         return seq();
     }
+    if (strcmp(mode, "overlay") == 0) {
+        return overlay();
+    }
     if (strcmp(mode, "specparity") == 0) {
         return spec_parity();
     }
@@ -806,6 +890,6 @@ int main(int argc, char **argv)
         return sheet(argv[a + 1], argv[a + 2]);
     }
     fprintf(stderr, "usage: obk_home_tool [--rings] [--stripes N] [--scale PCT] [--gain PCT] [--spec] [--idle] "
-                    "parity | specparity | idleparity | seq | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
+                    "parity | specparity | idleparity | seq | overlay | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
     return 2;
 }

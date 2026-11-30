@@ -3,11 +3,11 @@
  * that OpenBot's web app draws behind an empty chat (HOME_FIELD_FRAGMENT in
  * OpenBot's app/src/lib/home-field.ts), centred on the panel.
  *
- * The gradient is evaluated on an 8 px grid and stretched; each band keeps the
- * grid it was last drawn from, so a dot can be erased by stretching the grid
- * again under it. It is refreshed a stripe at a time. The dots are drawn as
- * antialiased sprites over it, from tables, and only the boxes they touched
- * are invalidated. See obk_home_raster.c.
+ * The gradient is evaluated on an 8 px grid and stretched, and refreshed a
+ * stripe at a time. The dots are drawn as antialiased sprites over it, from
+ * tables, and erased by putting back what they covered (without the gradient,
+ * by writing black); only the boxes they touched are invalidated. See
+ * obk_home_raster.c.
  */
 #pragma once
 
@@ -110,9 +110,11 @@ void obk_home_restart(void);
 /* Black the canvas, invalidate it, and restart. */
 void obk_home_clear(lv_obj_t *canvas);
 
-/* Whether the last frame drew anything but dots over rows [y0, y1] (the
- * gradient, or the whole panel): what another layer drawn over the canvas
- * after the field, the caption, has to know to keep itself on top. */
+/* Whether the last frame drew anything but dots over any of rows [y0, y1]
+ * (the gradient, or the whole panel; while the intro grows the gradient, only
+ * every other row a frame): what a layer drawn over the canvas after the
+ * field, the caption or the idle clock's text, has to know to keep itself on
+ * top. Ask row by row to know which of them to put back. */
 bool obk_home_rows_redrawn(int y0, int y1);
 
 void obk_home_last_stats(obk_home_stats_t *s);

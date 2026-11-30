@@ -37,14 +37,21 @@
  * fixed point (Q24), dithered as the gradient is. Nothing per pixel is
  * floating point.
  *
- * ERASING. Before a dot's run is drawn, what the canvas holds there is copied
- * aside; next frame the copies go back, latest dot first, which leaves the
- * canvas exactly as it was before any of them. Where the gradient has just
- * been redrawn there is nothing to put back. It is done band by band (48
- * rows): put back, then draw, while those rows are in the cache. Only the
- * boxes the dots touched are invalidated: per band, one box each side of the
- * centre, so a frame lists at most about twenty areas (LVGL keeps 32 before
- * giving up and redrawing the screen).
+ * ERASING. With the glow, before a dot's run is drawn, what the canvas holds
+ * there is copied aside; next frame the copies go back, latest dot first,
+ * which leaves the canvas exactly as it was before any of them. Where the
+ * gradient has just been redrawn there is nothing to put back. Without the
+ * glow nothing is copied: under the dots is black, so last frame's runs are
+ * written black. Putting copies back there would also put back whatever ui.c
+ * drew over the canvas after the face (the rim's status word, the Wi-Fi bars)
+ * once it has wiped it, as dot-shaped litter for good; with the glow, the
+ * same litter lasts only until its stripe is next redrawn (at most
+ * cfg.stripes frames). The layers drawn after the field, the caption and the
+ * idle clock's text, stay inside ring 0, where no ring dot reaches. It is done
+ * band by band (48 rows): erase, then draw, while those rows are in the
+ * cache. Only the boxes the dots touched are invalidated: per band, one box
+ * each side of the centre, so a frame lists at most about twenty areas (LVGL
+ * keeps 32 before giving up and redrawing the screen).
  *
  * The rings' identities (the shader's idx) come from the ring's whole cells
  * turned, so the dots that pass the seam are reborn there exactly as on the
@@ -243,6 +250,7 @@ typedef struct {
     int e_pad;
     float *stripe_e;
     uint8_t *drawn;  /* per band: gradient redrawn this frame */
+    int parity;      /* and in it, only the rows with y & 1 == parity (-1: every row) */
     side_t *sides;   /* per band, left then right: every dot's, then the rings' alone */
     bool last_full;  /* the last frame was drawn whole */
     uint32_t spec_build_us; /* build_spectrum's time in the last build_sprites */
@@ -402,7 +410,9 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
     const int rows_cap = (int)(2.0f * hi_max) + 3;
     const int max_spr = MAX_SPRITES + (cfg->spectrum ? SPEC_SPRITES : 0);
     const int bl_cap = max_spr * (rows_cap / BAND_ROWS + 2);
-    const uint32_t save_cap = (uint32_t)max_spr * (uint32_t)ceilf(3.1416f * (hi_max + 0.7072f) * (hi_max + 0.7072f));
+    /* Only the glow copies the dots' pixels aside (ERASING). */
+    const uint32_t save_cap =
+        cfg->glow ? (uint32_t)max_spr * (uint32_t)ceilf(3.1416f * (hi_max + 0.7072f) * (hi_max + 0.7072f)) : 0;
 
     size_t total = align8(sizeof(raster_t));
     const size_t o_grid = total;
@@ -489,7 +499,7 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
             .spr = (sprite_t *)(pool + o_spr[i]),
             .box = (rect_t *)(pool + o_box[i]),
             .run = (run_t *)(pool + o_run[i]),
-            .save = (uint16_t *)(pool + o_save[i]),
+            .save = cfg->glow ? (uint16_t *)(pool + o_save[i]) : NULL,
         };
         r->bl[i] = (blist_t){ (uint16_t *)(pool + o_bl[i]), (uint16_t *)(pool + o_bl[i]) + nb + 1 };
     }
@@ -604,6 +614,7 @@ esp_err_t obk_home_init(int w, int h, const obk_home_cfg_t *cfg)
 #endif
 
     r->full = true;
+    r->parity = -1;
     s_r = r;
     ESP_LOGI(TAG, "home field: R %d px, dot scale %.2f px, %d sprites, %u B PSRAM", cfg->r_px,
              (double)r->dot_s, max_spr, (unsigned)total);
@@ -1128,9 +1139,10 @@ static OUT_OF_LINE uint32_t draw_sprite(const raster_t *r, uint16_t *px, int32_t
 #undef DOT_ALPHA
 #undef DOT_BLEND
 
-/* Put back rows [ya, yb] of last frame's sprite i, but for those with y & 1
- * == fresh (the gradient just redrawn there; -1: none): what its runs covered
- * before it was drawn. Returns the pixels put back. */
+/* Erase rows [ya, yb] of last frame's sprite i, but for those with y & 1 ==
+ * fresh (the gradient just redrawn there; -1: none): with the glow, put back
+ * what its runs covered before it was drawn; without, write them black.
+ * Returns the pixels erased. */
 static OUT_OF_LINE uint32_t restore_sprite(const raster_t *r, uint16_t *px, int32_t stride_px, const dots_t *ds,
                                            int i, int ya, int yb, int fresh)
 {
@@ -1142,8 +1154,12 @@ static OUT_OF_LINE uint32_t restore_sprite(const raster_t *r, uint16_t *px, int3
     for (int y = y0; y <= y1; y++) {
         const run_t *rn = &runs[y - box->y0];
         if (rn->len != 0 && (y & 1) != fresh) {
-            memcpy(&px[(size_t)y * stride_px + rn->xs], &ds->save[sp->save + rn->off],
-                   (size_t)rn->len * sizeof(uint16_t));
+            uint16_t *o = &px[(size_t)y * stride_px + rn->xs];
+            if (ds->save != NULL) {
+                memcpy(o, &ds->save[sp->save + rn->off], (size_t)rn->len * sizeof(uint16_t));
+            } else {
+                memset(o, 0, (size_t)rn->len * sizeof(uint16_t));
+            }
             n += rn->len;
         }
     }
@@ -1335,11 +1351,12 @@ int obk_home_compose(uint16_t *px, int32_t stride_px, const obk_home_frame_t *f,
     const dots_t *od = &r->dots[!r->cur];
     dots_t *nd = &r->dots[r->cur];
     build_sprites(r, f);
-    /* Can't happen within Kconfig's ranges (save_cap is the most pixels the
-     * dots can have); if it did, this frame's dots could not be put back, so
-     * the next frame is drawn whole instead. */
-    uint16_t *save = nd->saved <= r->save_cap ? nd->save : NULL;
-    if (save == NULL) {
+    /* With the glow, the copies of what the dots cover. Too many pixels for
+     * them can't happen within Kconfig's ranges (save_cap is the most the dots
+     * can have); if it did, this frame's dots could not be put back, so the
+     * next frame is drawn whole instead. Without the glow there are none. */
+    uint16_t *save = nd->save != NULL && nd->saved <= r->save_cap ? nd->save : NULL;
+    if (nd->save != NULL && save == NULL) {
         r->full = true;
     }
     band_index(r, od->box, od->n, &r->bl[0]);
@@ -1524,6 +1541,7 @@ int obk_home_compose(uint16_t *px, int32_t stride_px, const obk_home_frame_t *f,
     /* This frame's dots are next frame's to put back. */
     r->cur = !r->cur;
     r->last_full = full;
+    r->parity = parity;
     r->stats = st;
     return na;
 }
@@ -1540,7 +1558,13 @@ bool obk_home_rows_redrawn(int y0, int y1)
     y0 = y0 < 0 ? 0 : y0;
     y1 = y1 > r->h - 1 ? r->h - 1 : y1;
     for (int b = y0 / BAND_ROWS; b <= y1 / BAND_ROWS && y0 <= y1; b++) {
-        if (r->drawn[b]) {
+        if (!r->drawn[b]) {
+            continue;
+        }
+        /* Half the rows (the intro's alternate frames): one of that parity. */
+        const int ya = y0 > b * BAND_ROWS ? y0 : b * BAND_ROWS;
+        const int yb = y1 < (b + 1) * BAND_ROWS - 1 ? y1 : (b + 1) * BAND_ROWS - 1;
+        if (r->parity < 0 || ya < yb || (ya & 1) == r->parity) {
             return true;
         }
     }

@@ -6,6 +6,10 @@
 #             and at 100 (the web's), 200 (the ring 0 sprites reach their
 #             cells' edges: the per-pixel cell test) and 250: gradient pixels
 #             under one RGB565 step, dot pixels within two
+#   overlay   ink drawn over ring 0 after the field (as ui.c's rim word and
+#             Wi-Fi bars are) and then wiped never comes back: with the rings
+#             alone the next frame is the field alone, with the glow within a
+#             stripe cycle
 #   spectrum  the spectrum ring (listening) against its float reference at
 #             several band and voice levels, gains and flicker phases, over
 #             the glow and the rings only, and at ring gain 175; and the
@@ -102,6 +106,10 @@ $T --stripes 1 seq || fail=1
 $T --rings seq || fail=1
 $T --scale 200 seq || fail=1
 $T --scale 200 --rings seq || fail=1
+$T overlay || fail=1
+$T --stripes 4 overlay || fail=1
+$T --rings overlay || fail=1
+$T --rings --gain 175 overlay || fail=1
 $T specparity || fail=1
 $T --rings specparity || fail=1
 $T --rings --gain 175 specparity || fail=1
