@@ -47,7 +47,7 @@ static volatile uint32_t s_cycle;
 static uint32_t s_boot_random;
 static char s_conv[64];
 static cycle_result_t *s_res;
-static volatile uint32_t s_hook_ms;
+static volatile uint32_t s_before_ms, s_ready_ms;
 
 static esp_timer_handle_t s_timer;
 static volatile uint32_t s_dma_min;
@@ -238,10 +238,12 @@ static void spike_task(void *arg)
 
 #if CONFIG_OPENBOT_DUAL_ARM_MIDTURN
         const uint32_t stale_ms = STALE_MS_MIDTURN;
+        const uint32_t hook_ms = s_ready_ms;
 #else
         const uint32_t stale_ms = STALE_MS_COLLIDE;
+        const uint32_t hook_ms = s_before_ms;
 #endif
-        const uint32_t late = now_ms() - s_hook_ms;
+        const uint32_t late = now_ms() - hook_ms;
 #if !CONFIG_OPENBOT_ONE_AT_A_TIME
         if (late > stale_ms) {
             ESP_LOGW(TAG, "EVT obk skip cycle=%u late_ms=%u", (unsigned)cycle, (unsigned)late);
@@ -266,14 +268,14 @@ static void spike_task(void *arg)
 
 static void hook_before_start(uint32_t cycle)
 {
-    s_hook_ms = now_ms();
+    s_before_ms = now_ms();
     s_cycle = cycle;
     if (s_task) xTaskNotify(s_task, HOOK_BEFORE, eSetBits);
 }
 
 static void hook_on_ready(uint32_t cycle)
 {
-    s_hook_ms = now_ms();
+    s_ready_ms = now_ms();
     s_cycle = cycle;
     if (s_task) xTaskNotify(s_task, HOOK_READY, eSetBits);
 }
