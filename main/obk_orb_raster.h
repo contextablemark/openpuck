@@ -53,3 +53,10 @@ void obk_raster_clear(lv_obj_t *canvas);
 
 /* Pixels written and bands touched by the last compose. */
 void obk_raster_last_stats(uint32_t *px, uint32_t *bands);
+
+#ifdef OBK_HOST_TEST
+/* Host tests only (host/obk_orb.sh): the dot overlay LUT, 2 x 256 entries --
+ * per level m, overlay(F, 0) then F - overlay(F, 0) -- and the C it was built
+ * with. NULL before obk_raster_init. */
+const int16_t *obk_raster_test_ov(float *contrast);
+#endif

@@ -1330,3 +1330,16 @@ void obk_raster_last_stats(uint32_t *px, uint32_t *bands)
         *bands = s_r != NULL ? s_r->bands : 0;
     }
 }
+
+#ifdef OBK_HOST_TEST
+const int16_t *obk_raster_test_ov(float *contrast)
+{
+    if (s_r == NULL) {
+        return NULL;
+    }
+    if (contrast != NULL) {
+        *contrast = s_r->contrast;
+    }
+    return s_r->ov;
+}
+#endif
