@@ -46,7 +46,13 @@
 #define TINT_FUCHSIA 0xE042FFu
 #define TINT_GLASS 0x00B2FFu
 #define IDLE_DIM_WANT (1.0f - CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT / 100.0f)
-#define TOL_GLOW 1.0
+/* The gradient's tolerance against the reference: parity's one step, and a
+ * tenth more. These frames are incremental, so with the glow each stripe was
+ * drawn at its own frame's clock, up to OPENBOT_HOME_GLOW_STRIPES frames
+ * before the one compared (host/obk_home_tool.c's parity compares fresh
+ * frames, under one step); the blobs' drift over that is a few hundredths of
+ * a step, which had these checks pass or fail by the clock they ran at. */
+#define TOL_GLOW 1.1
 #define TOL_DOT 2.0
 #define TOL_TEXT 1.0
 

@@ -200,6 +200,10 @@ static void caption_tests(lv_obj_t *canvas, double dt)
     const int nia = lvgl_fake_areas(&ia);
     check(nia == 1 && ia[0].x1 <= ink.x1 && ia[0].x2 >= ink.x2 && ia[0].y1 <= ink.y1 && ia[0].y2 >= ink.y2,
           "its box invalidated as it comes off", nia, 1);
+    frame(dt);
+    obk_home_caption_last_stats(&cs);
+    check(obk_home_caption_centre(status, "volume 5") == false && cs.px == 0 && cs.areas == 0 && CAP(canvas) == 0,
+          "while the status shows, the line is not drawn at all", cs.px, 0);
     lv_obj_remove_flag(status, LV_OBJ_FLAG_HIDDEN);
     obk_home_caption_centre(status, "speaking");
     frame(dt);
