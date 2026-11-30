@@ -519,6 +519,9 @@ extern const ui_face_t ui_face_obk_home;   /* openbot-puck hook */
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
 #include "obk_home_caption.h"   /* openbot-puck hook */
 #endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+#include "obk_home_idle.h"   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
 static const ui_face_t *const s_faces[] = {
     &ui_face_orb,
     &ui_face_spectrum,
@@ -709,6 +712,15 @@ static void set_frame_period(void)
                           : s_ring_shown               ? RING_FRAME_MS
                           : s_sw_shown                 ? (sw_running() ? RING_FRAME_MS : SLEEP_FRAME_MS)
                                                        : FRAME_MS;
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+    if (s_clock_shown && !s_display_off && s_face == &ui_face_obk_home) {   /* openbot-puck hook */
+        if (set != CONFIG_OPENBOT_HOME_IDLE_FRAME_MS) {   /* openbot-puck hook */
+            set = CONFIG_OPENBOT_HOME_IDLE_FRAME_MS;   /* openbot-puck hook */
+            lv_timer_set_period(s_frame_timer, set);   /* openbot-puck hook */
+        }   /* openbot-puck hook */
+        return;   /* openbot-puck hook */
+    }   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     if (want != set) {
         set = want;
         lv_timer_set_period(s_frame_timer, want);
@@ -1997,6 +2009,9 @@ static void paint_clock(uint32_t now)
     }
 #endif
 
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+    if (s_face != &ui_face_obk_home || !obk_home_idle_frame(&st))   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     ui_clock_frame(&st);
 
 #if CONFIG_UI_CLOCK_PREVIEW
@@ -3208,6 +3223,9 @@ static void frame_timer_cb(lv_timer_t *timer)
         }
         s_panel_shown = panel;
         s_clock_shown = clock;
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+        obk_home_idle_owner(clock, was_taken);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
         s_sw_up = sw_up;
         s_echo_up = echo_up;
         if (ring_up != s_ring_shown) {
