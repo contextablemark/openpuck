@@ -1,0 +1,790 @@
+{
+  "alloc_failed_in_windows": 0,
+  "alloc_failed_mid": 0,
+  "alloc_failed_start": 0,
+  "alloc_failed_total": 0,
+  "cycles": 29,
+  "drops": 0,
+  "fps": {
+    "notready/BUFFERING": {
+      "avg": 13.15,
+      "max": 13.8,
+      "min": 12.6,
+      "n": 4
+    },
+    "notready/DISCONNECTED": {
+      "avg": 25.85,
+      "max": 26.1,
+      "min": 25.6,
+      "n": 2
+    },
+    "notready/IDLE": {
+      "avg": 15.010000000000002,
+      "max": 25.6,
+      "min": 13.4,
+      "n": 30
+    },
+    "notready/LISTENING": {
+      "avg": 15.342857142857143,
+      "max": 16.8,
+      "min": 13.6,
+      "n": 7
+    },
+    "ready/BUFFERING": {
+      "avg": 12.46,
+      "max": 16.3,
+      "min": 10.3,
+      "n": 20
+    },
+    "ready/IDLE": {
+      "avg": 14.479615384615377,
+      "max": 17.3,
+      "min": 12.8,
+      "n": 260
+    },
+    "ready/INITIALIZING": {
+      "avg": 12.923333333333336,
+      "max": 14.7,
+      "min": 11.0,
+      "n": 60
+    },
+    "ready/LISTENING": {
+      "avg": 16.83962264150943,
+      "max": 18.5,
+      "min": 14.1,
+      "n": 159
+    },
+    "ready/SPEAKING": {
+      "avg": 15.005677290836687,
+      "max": 19.4,
+      "min": 11.6,
+      "n": 1004
+    },
+    "stopped/DISCONNECTED": {
+      "avg": 24.733974358974343,
+      "max": 26.3,
+      "min": 19.8,
+      "n": 156
+    },
+    "stopped/IDLE": {
+      "avg": 20.3,
+      "max": 20.3,
+      "min": 20.3,
+      "n": 1
+    }
+  },
+  "label": "A1",
+  "lowdma": 0,
+  "obk_cycles": 29,
+  "panics": 0,
+  "playback_drop": 0,
+  "port_gaps": 0,
+  "port_silent": 0,
+  "reboots": 0,
+  "rxovf": 60,
+  "sessions": 29,
+  "soak_done": true,
+  "soak_failed": false,
+  "tlm_samples": 1703,
+  "txdrop": 0,
+  "updrop": 0,
+  "wdt_backtraces": 0,
+  "windows": [
+    {
+      "cycle": 1,
+      "dmamin": 3584,
+      "http": 202,
+      "intmin": 4096,
+      "ms": 2596,
+      "what": "send"
+    },
+    {
+      "cycle": 1,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2023,
+      "what": "run"
+    },
+    {
+      "cycle": 1,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2423,
+      "what": "list"
+    },
+    {
+      "cycle": 2,
+      "dmamin": 3584,
+      "http": 202,
+      "intmin": 4096,
+      "ms": 2525,
+      "what": "send"
+    },
+    {
+      "cycle": 2,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2034,
+      "what": "run"
+    },
+    {
+      "cycle": 2,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2112,
+      "what": "list"
+    },
+    {
+      "cycle": 3,
+      "dmamin": 3584,
+      "http": 202,
+      "intmin": 4096,
+      "ms": 2431,
+      "what": "send"
+    },
+    {
+      "cycle": 3,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2014,
+      "what": "run"
+    },
+    {
+      "cycle": 3,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2093,
+      "what": "list"
+    },
+    {
+      "cycle": 4,
+      "dmamin": 3584,
+      "http": 202,
+      "intmin": 4096,
+      "ms": 2666,
+      "what": "send"
+    },
+    {
+      "cycle": 4,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 1946,
+      "what": "run"
+    },
+    {
+      "cycle": 4,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2062,
+      "what": "list"
+    },
+    {
+      "cycle": 5,
+      "dmamin": 3584,
+      "http": 202,
+      "intmin": 7168,
+      "ms": 2511,
+      "what": "send"
+    },
+    {
+      "cycle": 5,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2012,
+      "what": "run"
+    },
+    {
+      "cycle": 5,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2094,
+      "what": "list"
+    },
+    {
+      "cycle": 6,
+      "dmamin": 3584,
+      "http": 202,
+      "intmin": 7168,
+      "ms": 2633,
+      "what": "send"
+    },
+    {
+      "cycle": 6,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2098,
+      "what": "run"
+    },
+    {
+      "cycle": 6,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2283,
+      "what": "list"
+    },
+    {
+      "cycle": 7,
+      "dmamin": 3072,
+      "http": 202,
+      "intmin": 6656,
+      "ms": 2347,
+      "what": "send"
+    },
+    {
+      "cycle": 7,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 6656,
+      "ms": 2021,
+      "what": "run"
+    },
+    {
+      "cycle": 7,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 6656,
+      "ms": 2088,
+      "what": "list"
+    },
+    {
+      "cycle": 8,
+      "dmamin": 3072,
+      "http": 202,
+      "intmin": 6656,
+      "ms": 2402,
+      "what": "send"
+    },
+    {
+      "cycle": 8,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 6656,
+      "ms": 2018,
+      "what": "run"
+    },
+    {
+      "cycle": 8,
+      "dmamin": 384,
+      "http": 200,
+      "intmin": 6656,
+      "ms": 2152,
+      "what": "list"
+    },
+    {
+      "cycle": 9,
+      "dmamin": 3328,
+      "http": 202,
+      "intmin": 6144,
+      "ms": 2434,
+      "what": "send"
+    },
+    {
+      "cycle": 9,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 6144,
+      "ms": 2020,
+      "what": "run"
+    },
+    {
+      "cycle": 9,
+      "dmamin": 3584,
+      "http": 200,
+      "intmin": 6144,
+      "ms": 2097,
+      "what": "list"
+    },
+    {
+      "cycle": 10,
+      "dmamin": 3328,
+      "http": 202,
+      "intmin": 7168,
+      "ms": 2431,
+      "what": "send"
+    },
+    {
+      "cycle": 10,
+      "dmamin": 384,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2001,
+      "what": "run"
+    },
+    {
+      "cycle": 10,
+      "dmamin": 3072,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2087,
+      "what": "list"
+    },
+    {
+      "cycle": 11,
+      "dmamin": 3072,
+      "http": 202,
+      "intmin": 7168,
+      "ms": 2433,
+      "what": "send"
+    },
+    {
+      "cycle": 11,
+      "dmamin": 3328,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2055,
+      "what": "run"
+    },
+    {
+      "cycle": 11,
+      "dmamin": 384,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2188,
+      "what": "list"
+    },
+    {
+      "cycle": 12,
+      "dmamin": 3072,
+      "http": 202,
+      "intmin": 7168,
+      "ms": 2445,
+      "what": "send"
+    },
+    {
+      "cycle": 12,
+      "dmamin": 3328,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2031,
+      "what": "run"
+    },
+    {
+      "cycle": 12,
+      "dmamin": 432,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2142,
+      "what": "list"
+    },
+    {
+      "cycle": 13,
+      "dmamin": 3072,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2409,
+      "what": "send"
+    },
+    {
+      "cycle": 13,
+      "dmamin": 3072,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2055,
+      "what": "run"
+    },
+    {
+      "cycle": 13,
+      "dmamin": 2816,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2098,
+      "what": "list"
+    },
+    {
+      "cycle": 14,
+      "dmamin": 3072,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2540,
+      "what": "send"
+    },
+    {
+      "cycle": 14,
+      "dmamin": 3072,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2015,
+      "what": "run"
+    },
+    {
+      "cycle": 14,
+      "dmamin": 2816,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2076,
+      "what": "list"
+    },
+    {
+      "cycle": 15,
+      "dmamin": 2816,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2828,
+      "what": "send"
+    },
+    {
+      "cycle": 15,
+      "dmamin": 208,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2080,
+      "what": "run"
+    },
+    {
+      "cycle": 15,
+      "dmamin": 3072,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2445,
+      "what": "list"
+    },
+    {
+      "cycle": 16,
+      "dmamin": 2560,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2468,
+      "what": "send"
+    },
+    {
+      "cycle": 16,
+      "dmamin": 384,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2029,
+      "what": "run"
+    },
+    {
+      "cycle": 16,
+      "dmamin": 3072,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2106,
+      "what": "list"
+    },
+    {
+      "cycle": 17,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2374,
+      "what": "send"
+    },
+    {
+      "cycle": 17,
+      "dmamin": 176,
+      "http": 200,
+      "intmin": 7168,
+      "ms": 2054,
+      "what": "run"
+    },
+    {
+      "cycle": 17,
+      "dmamin": 2816,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2082,
+      "what": "list"
+    },
+    {
+      "cycle": 18,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2452,
+      "what": "send"
+    },
+    {
+      "cycle": 18,
+      "dmamin": 2816,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2025,
+      "what": "run"
+    },
+    {
+      "cycle": 18,
+      "dmamin": 2816,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2315,
+      "what": "list"
+    },
+    {
+      "cycle": 19,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2515,
+      "what": "send"
+    },
+    {
+      "cycle": 19,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2007,
+      "what": "run"
+    },
+    {
+      "cycle": 19,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2102,
+      "what": "list"
+    },
+    {
+      "cycle": 20,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2308,
+      "what": "send"
+    },
+    {
+      "cycle": 20,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2086,
+      "what": "run"
+    },
+    {
+      "cycle": 20,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2082,
+      "what": "list"
+    },
+    {
+      "cycle": 21,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2442,
+      "what": "send"
+    },
+    {
+      "cycle": 21,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2026,
+      "what": "run"
+    },
+    {
+      "cycle": 21,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2096,
+      "what": "list"
+    },
+    {
+      "cycle": 22,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2494,
+      "what": "send"
+    },
+    {
+      "cycle": 22,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2038,
+      "what": "run"
+    },
+    {
+      "cycle": 22,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2075,
+      "what": "list"
+    },
+    {
+      "cycle": 23,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2648,
+      "what": "send"
+    },
+    {
+      "cycle": 23,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2019,
+      "what": "run"
+    },
+    {
+      "cycle": 23,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2086,
+      "what": "list"
+    },
+    {
+      "cycle": 24,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2434,
+      "what": "send"
+    },
+    {
+      "cycle": 24,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2063,
+      "what": "run"
+    },
+    {
+      "cycle": 24,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2448,
+      "what": "list"
+    },
+    {
+      "cycle": 25,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2506,
+      "what": "send"
+    },
+    {
+      "cycle": 25,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2066,
+      "what": "run"
+    },
+    {
+      "cycle": 25,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2123,
+      "what": "list"
+    },
+    {
+      "cycle": 26,
+      "dmamin": 1664,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2459,
+      "what": "send"
+    },
+    {
+      "cycle": 26,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2011,
+      "what": "run"
+    },
+    {
+      "cycle": 26,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2066,
+      "what": "list"
+    },
+    {
+      "cycle": 27,
+      "dmamin": 1408,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2670,
+      "what": "send"
+    },
+    {
+      "cycle": 27,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2022,
+      "what": "run"
+    },
+    {
+      "cycle": 27,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2144,
+      "what": "list"
+    },
+    {
+      "cycle": 28,
+      "dmamin": 1152,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2624,
+      "what": "send"
+    },
+    {
+      "cycle": 28,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2005,
+      "what": "run"
+    },
+    {
+      "cycle": 28,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2490,
+      "what": "list"
+    },
+    {
+      "cycle": 29,
+      "dmamin": 1152,
+      "http": 202,
+      "intmin": 7680,
+      "ms": 2502,
+      "what": "send"
+    },
+    {
+      "cycle": 29,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 7680,
+      "ms": 2098,
+      "what": "run"
+    },
+    {
+      "cycle": 29,
+      "dmamin": 1664,
+      "http": 200,
+      "intmin": 4096,
+      "ms": 2242,
+      "what": "list"
+    }
+  ]
+}
