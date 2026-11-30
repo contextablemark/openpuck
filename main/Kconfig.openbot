@@ -180,6 +180,32 @@ menu "OpenBot Puck spike (Milestone 1)"
             them. Rung 4 of the performance ladder: raise it only when the
             frame rate needs the headroom.
 
+    choice OPENBOT_ORB_TINT
+        prompt "Orb state tint"
+        depends on OPENBOT_ORB
+        default OPENBOT_ORB_TINT_LOWRES
+        help
+            Where the orb applies each state's tint (the web's per-state
+            saturate and hue-rotate). Thinking and error are the states it
+            shows most in.
+
+        config OPENBOT_ORB_TINT_LOWRES
+            bool "Low-res field (free)"
+            help
+                Tints the low-resolution field before the dots are drawn. It
+                costs nothing per pixel, but the dots' extra contrast then
+                re-saturates the tint, so thinking reads deep blue and error
+                saturated cyan instead of the web's colours.
+
+        config OPENBOT_ORB_TINT_PERPIXEL
+            bool "Per pixel (matches the web, slower)"
+            help
+                Tints every disc pixel after the dots, sheen and rim, as the
+                web does. Costs about 30 ms a frame at a 466 px diameter in
+                every state except done, where the tint is the identity and the
+                pass is skipped. Mid-crossfade frames cost a second pass.
+    endchoice
+
     config OPENBOT_ORB_PHASE_TIMING
         bool "Log how long each orb render phase takes"
         depends on OPENBOT_ORB

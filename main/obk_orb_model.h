@@ -22,17 +22,36 @@
  * state changes. The puck blends them over OBK_BLEND_MS (280 ms), because a snap
  * on a 466 px panel reads as a glitch (obk_preset_blend).
  *
- * CONTRAST is applied by the raster after upsampling, not here: it commutes with
- * the row-sum-1 colour matrix, so doing it once per output pixel is equivalent
- * and the low-res field stays unclamped.
+ * COLOUR follows the web's filter chain in CSS order, clamping after every
+ * step as CSS does, at low res (obk_field_render):
+ *   mesh -> blur -> contrast(C) -> clamp -> saturate(1.4) -> clamp
+ * and then the per-state wrapper filter saturate(S) hue-rotate(H), which on the
+ * web wraps the whole orb (dots, sheen and rim included). Where the wrapper is
+ * applied is the Kconfig choice OPENBOT_ORB_TINT_*:
+ *   LOWRES    here, on the field, each step clamped. Free, but the dots' 2C
+ *             contrast (obk_orb_raster.c) then re-saturates the tint: thinking
+ *             reads deep blue and error saturated cyan.
+ *   PERPIXEL  in the raster, per pixel after dots, sheen and rim -- the web's
+ *             order. Only in frames where the wrapper is not the identity.
+ * C = max(0.008 D, 1.5) is obk_orb_contrast(D), shared with the raster.
  */
 #pragma once
 
 #include <stdbool.h>
 
+#include "sdkconfig.h"
+
 #include "esp_err.h"
 #include "ui.h"
 #include "obk_palette.h"
+
+/* 1 when the raster applies the wrapper filter per pixel (OPENBOT_ORB_TINT_PERPIXEL),
+ * 0 when obk_field_render applies it at low res (OPENBOT_ORB_TINT_LOWRES). */
+#if defined(CONFIG_OPENBOT_ORB_TINT_PERPIXEL) && CONFIG_OPENBOT_ORB_TINT_PERPIXEL
+#define OBK_TINT_PERPIXEL 1
+#else
+#define OBK_TINT_PERPIXEL 0
+#endif
 
 typedef enum {
     OBK_AI_IDLE,
@@ -55,20 +74,26 @@ obk_ai_state_t obk_state_for(ui_behaviour_t b, bool stopped, bool frozen);
 /* Preset of obk_state_for + connect-rung speed scale + stopped glow. */
 void obk_preset_for(ui_behaviour_t b, bool stopped, bool frozen, obk_ai_preset_t *out);
 
+/* The web's contrast for an orb of `diameter` px: max(0.008 D, 1.5). */
+float obk_orb_contrast(int diameter);
+
 /* n x n x 3 floats; base_t = 7 x n x n baked angles; one PSRAM pool. */
 typedef struct {
     int n;
+    float contrast; /* obk_orb_contrast(diameter) */
     float *rgb;
     float *scratch;
     float *base_t;
 } obk_field_t;
 
-esp_err_t obk_field_init(obk_field_t *f, int n);
+/* An n x n field for an orb `diameter` px across (which sets its contrast). */
+esp_err_t obk_field_init(obk_field_t *f, int n, int diameter);
 
 /* Pre-blur composite into f->rgb (the parity entry point). */
 void obk_field_mesh(obk_field_t *f, const obk_palette_t *pal, float angle_deg);
 
-/* mesh -> blur -> colour matrix, low-res, unclamped. */
+/* mesh -> blur -> contrast -> saturate(1.4), and with OPENBOT_ORB_TINT_LOWRES the
+ * wrapper saturate(S) -> hue-rotate(H); each step clamped to 0..1, low res. */
 void obk_field_render(obk_field_t *f, const obk_palette_t *pal, float angle_deg,
                       const obk_ai_preset_t *p, float amp);
 

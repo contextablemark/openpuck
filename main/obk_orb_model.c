@@ -119,9 +119,14 @@ static const struct {
     { -2.0f, 0.85f, 0.10f, 3, 0.20f, 0.80f },
 };
 
-esp_err_t obk_field_init(obk_field_t *f, int n)
+float obk_orb_contrast(int diameter)
 {
-    if (f == NULL || n <= 0) {
+    return fmaxf((float)diameter * 0.008f, 1.5f);
+}
+
+esp_err_t obk_field_init(obk_field_t *f, int n, int diameter)
+{
+    if (f == NULL || n <= 0 || diameter <= 0) {
         return ESP_ERR_INVALID_ARG;
     }
     size_t nn = (size_t)n * (size_t)n;
@@ -132,6 +137,7 @@ esp_err_t obk_field_init(obk_field_t *f, int n)
         return ESP_ERR_NO_MEM;
     }
     f->n = n;
+    f->contrast = obk_orb_contrast(diameter);
     f->rgb = pool;
     f->scratch = pool + 3 * nn;
     f->base_t = pool + 6 * nn;
@@ -195,7 +201,7 @@ void obk_field_mesh(obk_field_t *f, const obk_palette_t *pal, float angle_deg)
     }
 }
 
-/* ---------------- blur and colour matrix ---------------- */
+/* ---------------- blur and colour filters ---------------- */
 
 #define KERNEL_MAX 64
 
@@ -227,21 +233,6 @@ static void blur_pass(const float *src, float *dst, int n, const float *k, int r
 
 typedef float mat3_t[3][3];
 
-static void mat_mul(const mat3_t a, const mat3_t b, mat3_t out)
-{
-    mat3_t t;
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            t[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
-        }
-    }
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            out[i][j] = t[i][j];
-        }
-    }
-}
-
 /* CSS saturate(s). */
 static void mat_saturate(float s, mat3_t m)
 {
@@ -250,6 +241,7 @@ static void mat_saturate(float s, mat3_t m)
     m[2][0] = 0.213f - 0.213f * s; m[2][1] = 0.715f - 0.715f * s; m[2][2] = 0.072f + 0.928f * s;
 }
 
+#if !OBK_TINT_PERPIXEL
 /* CSS hue-rotate(deg). */
 static void mat_hue_rotate(float deg, mat3_t m)
 {
@@ -265,6 +257,7 @@ static void mat_hue_rotate(float deg, mat3_t m)
     m[2][1] = 0.715f - 0.715f * c + 0.715f * s;
     m[2][2] = 0.072f + 0.928f * c + 0.072f * s;
 }
+#endif
 
 void obk_field_render(obk_field_t *f, const obk_palette_t *pal, float angle_deg,
                       const obk_ai_preset_t *p, float amp)
@@ -293,19 +286,40 @@ void obk_field_render(obk_field_t *f, const obk_palette_t *pal, float angle_deg,
         blur_pass(f->scratch, f->rgb, n, k, r, false);
     }
 
-    /* M = hue-rotate * saturate(sat) * saturate(1.4); the 1.4 acts first. */
-    mat3_t m, a, b;
-    mat_saturate(1.4f, m);
-    mat_saturate(p->sat, a);
-    mat_mul(a, m, m);
-    mat_hue_rotate(p->hue_deg, b);
-    mat_mul(b, m, m);
-
+    /*
+     * The colour filters, in CSS order, each clamped to 0..1 as CSS clamps
+     * after every filter step:
+     *   contrast(C) -> saturate(1.4)                      (the mesh's filter)
+     *   -> saturate(S) -> hue-rotate(H)   (the wrapper, OPENBOT_ORB_TINT_LOWRES)
+     * The clamps are why this is four steps and not one folded matrix.
+     */
+    const float C = f->contrast;
+    mat3_t s14;
+    mat_saturate(1.4f, s14);
+#if !OBK_TINT_PERPIXEL
+    mat3_t ws, wh;
+    mat_saturate(p->sat, ws);
+    mat_hue_rotate(p->hue_deg, wh);
+#endif
     for (size_t px = 0; px < nn; px++) {
         float *o = &f->rgb[px * 3];
-        float r0 = o[0], g0 = o[1], b0 = o[2];
-        o[0] = m[0][0] * r0 + m[0][1] * g0 + m[0][2] * b0;
-        o[1] = m[1][0] * r0 + m[1][1] * g0 + m[1][2] * b0;
-        o[2] = m[2][0] * r0 + m[2][1] * g0 + m[2][2] * b0;
+        float v[3], t[3];
+        for (int j = 0; j < 3; j++) {
+            v[j] = fminf(fmaxf((o[j] - 0.5f) * C + 0.5f, 0.0f), 1.0f);
+        }
+        for (int j = 0; j < 3; j++) {
+            t[j] = fminf(fmaxf(s14[j][0] * v[0] + s14[j][1] * v[1] + s14[j][2] * v[2], 0.0f), 1.0f);
+        }
+#if !OBK_TINT_PERPIXEL
+        for (int j = 0; j < 3; j++) {
+            v[j] = fminf(fmaxf(ws[j][0] * t[0] + ws[j][1] * t[1] + ws[j][2] * t[2], 0.0f), 1.0f);
+        }
+        for (int j = 0; j < 3; j++) {
+            t[j] = fminf(fmaxf(wh[j][0] * v[0] + wh[j][1] * v[1] + wh[j][2] * v[2], 0.0f), 1.0f);
+        }
+#endif
+        o[0] = t[0];
+        o[1] = t[1];
+        o[2] = t[2];
     }
 }

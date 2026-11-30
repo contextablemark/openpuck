@@ -1,5 +1,6 @@
 // Side-by-side comparison page: the real OpenBot orb (its own CSS, palette and sizing, straight
-// from upstream) on the left, the firmware port's rendered frame on the right, one row per state.
+// from upstream) on the left, then the firmware port's rendered frame for each OPENBOT_ORB_TINT
+// variant named on the command line (build/obk_orb/<variant>/<state>.png), one row per state.
 // Writes one self-contained HTML document to stdout.
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -17,6 +18,11 @@ const {
 const { ORB_PALETTES } = await up('app/src/lib/orb-palette.ts');
 
 const SIZE = 466;
+const VARIANTS = process.argv.slice(2);
+if (VARIANTS.length === 0) {
+  console.error('usage: node obk_orb_ref_html.mjs VARIANT...  (e.g. lowres perpixel)');
+  process.exit(2);
+}
 const PALETTE = ORB_PALETTES[6];
 
 // ai-core.tsx AI_STATE_MOTION, transcribed.
@@ -63,20 +69,20 @@ function row(name, m) {
     <div class="agent-orb" style="${orbVars}"><div class="agent-orb-layer agent-orb-sheen"></div><div class="agent-orb-layer agent-orb-rim"></div></div>
   </div>
 </div>
-<div class="cell">
-  <div class="label">${name} (port)</div>
-  <img src="build/obk_orb/${name}.png" width=${SIZE}>
-</div>`;
+${VARIANTS.map((v) => `<div class="cell">
+  <div class="label">${name} (port, tint ${v})</div>
+  <img src="build/obk_orb/${v}/${name}.png" width=${SIZE}>
+</div>`).join('\n')}`;
 }
 
 const rows = Object.entries(STATES).map(([name, m]) => row(name, m)).join('\n');
 
 process.stdout.write(`<!doctype html>
-<html><head><meta charset="utf-8"><title>OpenBot orb: reference vs port</title>
+<html><head><meta charset="utf-8"><title>OpenBot orb: reference vs port (tint ${VARIANTS.join(', ')})</title>
 <style>${AGENT_ORB_CSS}</style>
 <style>
 body { background: #000; color: #aaa; font: 13px system-ui, sans-serif; margin: 24px; }
-.grid { display: grid; grid-template-columns: repeat(2, ${SIZE + 160}px); gap: 24px; }
+.grid { display: grid; grid-template-columns: repeat(${1 + VARIANTS.length}, ${SIZE + 160}px); gap: 24px; }
 .cell { position: relative; padding: 80px; }
 .label { position: absolute; top: 8px; left: 8px; }
 .stage { position: relative; }

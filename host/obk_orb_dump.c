@@ -26,7 +26,7 @@ static int dump_states(const char *dir)
     obk_raster_set_palette(&OBK_PALETTES[6]);
 
     obk_field_t f;
-    if (obk_field_init(&f, 58) != ESP_OK) {
+    if (obk_field_init(&f, 58, SIZE) != ESP_OK) {
         fprintf(stderr, "obk_field_init failed\n");
         return 1;
     }
@@ -70,7 +70,7 @@ int main(int argc, char **argv)
     }
 
     obk_field_t f;
-    if (obk_field_init(&f, n) != ESP_OK) {
+    if (obk_field_init(&f, n, SIZE) != ESP_OK) {
         fprintf(stderr, "obk_field_init(%d) failed\n", n);
         return 1;
     }

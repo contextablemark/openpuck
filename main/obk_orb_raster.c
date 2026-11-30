@@ -9,16 +9,21 @@
  * orb_raster.c, and for the same reason: LVGL's draw pipeline has nothing to
  * offer a frame in which every pixel of the disc changes.
  *
- *   mesh     the low-res field (obk_field_render), bilinear-upsampled, then
- *            contrast C = max(D * 0.008, 1.5) and clamped. Upsampling FIRST is
- *            what keeps the contrast edges crisp at 466 px.
- *   dots     ::after -- a high-contrast copy of the mesh (contrast 2C) knocked
- *            out by the dot pattern, overlay-blended onto the mesh, faded by
- *            the radial mask from 0.35 R to 1.06 R.
+ *   mesh     the low-res field (obk_field_render), already through
+ *            contrast(C) and saturate(1.4) in CSS order and clamped there,
+ *            bilinear-upsampled.
+ *   dots     ::after -- its backdrop-filter contrast(2C) turns the mesh m into
+ *            F = clamp((m - .5) 2C + .5), and its black dot pattern is
+ *            overlay-blended onto F: a gap shows F, a dot overlay(F, 0). Faded
+ *            by the radial mask from 0.35 R to 1.06 R. (The backdrop-filter's
+ *            blur(2 blur) is not modelled.)
  *   sheen    .agent-orb-sheen -- two white radial spots, screen-blended, on a
  *            layer that drifts and grows with the sheen phase.
  *   rim      .agent-orb-rim -- three inset box-shadows: a 1 px white ring, a
  *            lit top and a shaded bottom.
+ *   wrapper  the per-state filter saturate(S) hue-rotate(H) over all of the
+ *            above, with OPENBOT_ORB_TINT_PERPIXEL (see shade); with
+ *            OPENBOT_ORB_TINT_LOWRES obk_field_render applies it to the field.
  *   bloom    outside the disc only, the c2 glow behind it, over black, out to
  *            its box 0.12 D past the disc's edge and black beyond. On the
  *            round panel that edge is always off the glass.
@@ -51,10 +56,9 @@
  * LVGL is handed one area per 16-row band, each no wider than what that band
  * actually changed.
  *
- * The contrasted field is built once per frame (contrast is affine, so it
- * commutes with the bilinear upsample) and each row only interpolates the
- * columns its span reads. Inside the disc, disc_row() walks whole field cells
- * and splits each into two short loops; see there. When the radius, glow and
+ * The field is scaled to row-buffer units once per frame and each row only
+ * interpolates the columns its span reads. Inside the disc, disc_row() walks
+ * whole field cells and splits each into two short loops; see there. When the radius, glow and
  * palette are all unchanged since the last frame, the bloom's pixels are
  * checked rather than rewritten (bloom_fix): only those that differ -- because
  * something else painted the shared canvas -- are written and invalidated.
@@ -97,7 +101,7 @@ typedef struct {
     int d, n;
     int mask_w;          /* mask side: D, or the tile pitch on ladder rung 2 */
     float half;          /* D / 2, the disc radius in element px */
-    float contrast;      /* C */
+    float contrast;      /* C, obk_orb_contrast(D); the dots use 2C */
     float rim;           /* max(0.06 D, 1.5), element px */
     float reach;         /* bloom box past the disc: 0.12 D, screen px */
 
@@ -107,14 +111,14 @@ typedef struct {
     uint8_t *ring, *top, *bot; /* rim alphas, Q8, by squared radius */
     int rim_len;
     uint8_t *sheen1, *sheen2;  /* spot alphas by d^2 / radius^2 */
-    int16_t *ov;         /* per level m: overlay(m, 0), then the full-gap delta */
+    int16_t *ov;         /* per level m: overlay(F, 0), then the full-gap delta */
     uint16_t *bloom;     /* blurred bloom alpha, Q12, by distance past the disc */
     uint16_t *bloom565;  /* this frame's bloom colour per entry, RGB565 */
     int bloom_len;
     span_t *span;        /* per row offset from the centre, rebuilt per frame */
     int span_cap;
-    int16_t *rowbuf;     /* one upsampled-in-y field row, Q8 after contrast */
-    float *cf;           /* this frame's contrasted field, n x n x 3, in row-buffer units */
+    int16_t *rowbuf;     /* one upsampled-in-y field row, levels 0..255 */
+    float *cf;           /* this frame's field, n x n x 3, in row-buffer units */
     int16_t *band_x0, *band_x1;
     int band_cap;
 
@@ -302,7 +306,7 @@ esp_err_t obk_raster_init(int diameter, int lowres, int dot_pitch_q8)
     r->n = lowres;
     r->mask_w = mask_w;
     r->half = half;
-    r->contrast = fmaxf(d * 0.008f, 1.5f);
+    r->contrast = obk_orb_contrast(diameter);
     r->rim = rim;
     r->reach = reach;
     r->mask = pool + o_mask;
@@ -362,17 +366,18 @@ esp_err_t obk_raster_init(int diameter, int lowres, int dot_pitch_q8)
     }
 
     /*
-     * The dot overlay as a per-channel LUT. With the mesh m = clamp(u) and the
-     * 2C copy s = clamp(2u - .5), s is a function of m alone, so overlay(m, s)
-     * is too. And overlay(b, s k) is linear in the knock-out k = 1 - coverage
-     * on both of its branches, so the dotted value is exactly
-     *   v = overlay(m, 0) + k (overlay(m, s) - overlay(m, 0)).
+     * The dot overlay as a per-channel LUT. ::after's backdrop-filter
+     * contrast(2C) filters its backdrop, the (already contrasted) mesh m, in
+     * place: F = clamp((m - .5) 2C + .5), a function of m alone. The dots are
+     * the overlay SOURCE drawn onto F -- black on a dot, nothing between -- so
+     * a gap shows F and a dot overlay(F, 0) = max(2F - 1, 0). With the
+     * knock-out k = 1 - coverage the dotted value is
+     *   v = overlay(F, 0) + k (F - overlay(F, 0)).
      */
     for (int m = 0; m < 256; m++) {
         float b = (float)m / 255.0f;
-        float sm = clamp_f(2.0f * b - 0.5f, 0.0f, 1.0f);
-        float v0 = b <= 0.5f ? 0.0f : 2.0f * b - 1.0f;
-        float v1 = b <= 0.5f ? 2.0f * b * sm : 1.0f - 2.0f * (1.0f - b) * (1.0f - sm);
+        float v1 = clamp_f((b - 0.5f) * 2.0f * r->contrast + 0.5f, 0.0f, 1.0f);
+        float v0 = v1 <= 0.5f ? 0.0f : 2.0f * v1 - 1.0f;
         r->ov[2 * m] = (int16_t)lrintf(v0 * 255.0f);
         r->ov[2 * m + 1] = (int16_t)(lrintf(v1 * 255.0f) - lrintf(v0 * 255.0f));
     }
@@ -407,6 +412,15 @@ void obk_raster_set_palette(const obk_palette_t *pal)
 #define OUT_OF_LINE __attribute__((noinline))
 #endif
 
+#if OBK_TINT_PERPIXEL
+/* The wrapper filter saturate(S) hue-rotate(H) for one frame (see shade). */
+typedef struct {
+    int32_t mode;    /* 0 identity, 1 saturate only, 2 hue-rotate only, 3 both */
+    int32_t s10;     /* S, Q10 */
+    int32_t m[9];    /* hue-rotate(H), Q12, row-major */
+} wrap_t;
+#endif
+
 /* Per-frame values the disc loop reads, in element space. */
 typedef struct {
     int32_t dex;            /* element px per screen px, Q16 */
@@ -418,6 +432,9 @@ typedef struct {
     int32_t s1inv, s2inv;   /* SHEEN_N << 20 / radius^2 */
     uint32_t inv_dfx, inv_dex; /* floor((2^32 - 1) / step), for steps_until */
     float inv_k, nd, s1y, s2y, top_y, bot_y;
+#if OBK_TINT_PERPIXEL
+    wrap_t wrap;
+#endif
 } frame_t;
 
 /* One row's squared-distance terms: to the centre and the rim's two moved
@@ -551,6 +568,9 @@ typedef struct {
     const uint8_t *mrow;     /* this row of the knock-out mask */
     const int16_t *ov;       /* the overlay LUT */
     light_t l, st;           /* the light there, and its step */
+#if OBK_TINT_PERPIXEL
+    const wrap_t *wp;        /* the frame's wrapper filter */
+#endif
 } run_t;
 
 /*
@@ -639,6 +659,107 @@ static PIXEL_LOOP void dots_light(uint16_t *o, const uint8_t *p, int32_t k, cons
     }
 }
 
+#if OBK_TINT_PERPIXEL
+/*
+ * THE WRAPPER, PER PIXEL. On the web saturate(S) hue-rotate(H) wraps the
+ * whole orb, so it acts after the dots, sheen and rim. dots_rgb is dots_light
+ * with the lit value kept as 8-bit RGB, in place in the scratch; one of the
+ * loops below then filters, clamps and packs it. In every steady preset one of
+ * S and H is the identity, so the clamp between them is a no-op and one pass
+ * is exact; both run (sat_bytes, then mat565) only while two presets blend.
+ */
+static PIXEL_LOOP void dots_rgb(uint8_t *p, int32_t k, const run_t *rc)
+{
+    const int16_t *ov = rc->ov;
+    uint32_t ab = (uint32_t)rc->l.a + ((uint32_t)rc->l.b << 16);
+    const uint32_t sab = (uint32_t)rc->st.a + ((uint32_t)rc->st.b << 16);
+    int32_t t = rc->l.t;
+    const int32_t stt = rc->st.t;
+    for (int32_t j = 0; j < k; j++) {
+        const int32_t kn = p[3];
+        const int32_t keep = kn + (kn >> 7);
+        const uint16_t a = (uint16_t)ab;
+        const int32_t b = (int32_t)(ab >> 16);
+        const uint16_t mr = p[0], mg = p[1], mb = p[2];
+        const int32_t vr = ov[2 * mr] + ((ov[2 * mr + 1] * keep) >> 8);
+        const int32_t cr = (int32_t)((uint32_t)mr * a) + vr * b + t;
+        const int32_t vg = ov[2 * mg] + ((ov[2 * mg + 1] * keep) >> 8);
+        const int32_t cg = (int32_t)((uint32_t)mg * a) + vg * b + t;
+        const int32_t vb = ov[2 * mb] + ((ov[2 * mb + 1] * keep) >> 8);
+        const int32_t cb = (int32_t)((uint32_t)mb * a) + vb * b + t;
+        p[0] = (uint8_t)(cr >> 15);
+        p[1] = (uint8_t)(cg >> 15);
+        p[2] = (uint8_t)(cb >> 15);
+        ab += sab;
+        t += stt;
+        p += MV_STRIDE;
+    }
+}
+
+/* CSS saturate(s) = L + s (v - L) per channel, L the luma (0.213, 0.715,
+ * 0.072, Q10), then clamped: in place on the scratch's r, g, b. */
+static PIXEL_LOOP void sat_bytes(uint8_t *p, int32_t k, int32_t s10)
+{
+    for (int32_t j = 0; j < k; j++) {
+        const int32_t r = p[0], g = p[1], b = p[2];
+        const int32_t l = (218 * r + 732 * g + 74 * b) >> 10;
+        p[0] = (uint8_t)(clamp_s8(l - 128 + (((r - l) * s10) >> 10)) - 128);
+        p[1] = (uint8_t)(clamp_s8(l - 128 + (((g - l) * s10) >> 10)) - 128);
+        p[2] = (uint8_t)(clamp_s8(l - 128 + (((b - l) * s10) >> 10)) - 128);
+        p += MV_STRIDE;
+    }
+}
+
+/* The same saturate -> clamp, packed to RGB565. */
+static PIXEL_LOOP void sat565(uint16_t *o, const uint8_t *p, int32_t k, int32_t s10)
+{
+    for (int32_t j = 0; j < k; j++) {
+        const int32_t r = p[0], g = p[1], b = p[2];
+        const int32_t l = (218 * r + 732 * g + 74 * b) >> 10;
+        const int32_t R = clamp_s8(l - 128 + (((r - l) * s10) >> 10)) + 128;
+        const int32_t G = clamp_s8(l - 128 + (((g - l) * s10) >> 10)) + 128;
+        const int32_t B = clamp_s8(l - 128 + (((b - l) * s10) >> 10)) + 128;
+        o[j] = (uint16_t)(((R >> 3) << 11) | ((G >> 2) << 5) | (B >> 3));
+        p += MV_STRIDE;
+    }
+}
+
+/* A 3 x 3 colour matrix (Q12) -> clamp, packed to RGB565 (hue-rotate). */
+static PIXEL_LOOP void mat565(uint16_t *o, const uint8_t *p, int32_t k, const int32_t *m)
+{
+    for (int32_t j = 0; j < k; j++) {
+        const int32_t r = p[0], g = p[1], b = p[2];
+        const int32_t R = clamp_s8(((m[0] * r + m[1] * g + m[2] * b) >> 12) - 128) + 128;
+        const int32_t G = clamp_s8(((m[3] * r + m[4] * g + m[5] * b) >> 12) - 128) + 128;
+        const int32_t B = clamp_s8(((m[6] * r + m[7] * g + m[8] * b) >> 12) - 128) + 128;
+        o[j] = (uint16_t)(((R >> 3) << 11) | ((G >> 2) << 5) | (B >> 3));
+        p += MV_STRIDE;
+    }
+}
+#endif
+
+/* Dots and light for k pixels of the scratch, then (OPENBOT_ORB_TINT_PERPIXEL,
+ * when it is not the identity this frame) the wrapper filter. */
+static inline void shade(uint16_t *o, uint8_t *p, int32_t k, const run_t *rc)
+{
+#if OBK_TINT_PERPIXEL
+    const wrap_t *wp = rc->wp;
+    if (wp->mode != 0) {
+        dots_rgb(p, k, rc);
+        if (wp->mode == 1) {
+            sat565(o, p, k, wp->s10);
+        } else {
+            if (wp->mode == 3) {
+                sat_bytes(p, k, wp->s10);
+            }
+            mat565(o, p, k, wp->m);
+        }
+        return;
+    }
+#endif
+    dots_light(o, p, k, rc);
+}
+
 /* A row walk's state between runs. */
 typedef struct {
     run_t rc;                    /* what the pixel loops read, at the walk's pixel */
@@ -721,7 +842,7 @@ static OUT_OF_LINE void walk_inner(walk_t *w, uint16_t *out, int32_t x, int32_t 
         w->rc.st.t = (nx.t - l.t) / run;
         w->rc.mx = w->mxq;
         mesh_mask(w->mv, run, &w->rc);
-        dots_light(&out[x], w->mv, run, &w->rc);
+        shade(&out[x], w->mv, run, &w->rc);
         l = nx;
         w->exq = exq_end;
         x += run;
@@ -741,7 +862,7 @@ static OUT_OF_LINE void walk_ring(walk_t *w, uint16_t *out, int32_t x, int32_t x
         mesh_mask(w->mv, run, &w->rc);
         for (int32_t j = 0; j < run; j++) {
             w->rc.l = light_at(r, fr, &w->rt, w->exq);
-            dots_light(&out[x + j], &w->mv[j * MV_STRIDE], 1, &w->rc);
+            shade(&out[x + j], &w->mv[j * MV_STRIDE], 1, &w->rc);
             w->exq += fr->dex;
         }
         x += run;
@@ -786,16 +907,16 @@ static OUT_OF_LINE void disc_row(const raster_t *r, const frame_t *fr, uint16_t 
     w.fxq = (int32_t)lrintf(((ex0 + half) * fr->nd - 0.5f) * 65536.0f);
 
     /*
-     * The contrasted field, interpolated in y for this row -- only over the
+     * The field, interpolated in y for this row -- only over the
      * columns the row reads. field_cell reads column i and i + 1 at a cell's
      * start i, or the edge column off the field; fxq only grows along the row,
      * and the walk's last step starts one more cell at x1 + 1 (never drawn,
      * but read), so the columns run to there.
      *
      * In float, deliberately: on the esp32s3 FPU this is 9 instructions an
-     * entry against 16 for an int16 fixed-point lerp, and it truncates to the
-     * row buffer exactly where lerp-then-contrast does (an int16 lerp differs
-     * on ~1.3% of entries, which the dots' 2C contrast can make a 2-step pixel).
+     * entry against 16 for an int16 fixed-point lerp, and it does not round
+     * twice (an int16 lerp differs on ~1.3% of entries, which the dots' 2C
+     * contrast can make a 2-step pixel).
      */
     float fy = clamp_f(ey_abs * fr->nd - 0.5f, 0.0f, (float)(n - 1));
     int j0 = (int)fy;
@@ -843,6 +964,9 @@ static OUT_OF_LINE void disc_row(const raster_t *r, const frame_t *fr, uint16_t 
     w.rc.dex = fr->dex;
     w.rc.mrow = &r->mask[(size_t)my * (size_t)r->mask_w];
     w.rc.ov = r->ov;
+#if OBK_TINT_PERPIXEL
+    w.rc.wp = &fr->wrap;
+#endif
     walk_cell(&w);
 
     /* xm0..xm1 lies inside x0..x1 (compose clamps it there), or is empty. */
@@ -957,13 +1081,12 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
         }
     }
 
-    /* The contrasted field, (v - .5) C + .5 in 1/256ths, once. Contrast is
-     * affine, so it commutes with the bilinear upsample (disc_row). */
+    /* The field, already contrasted and clamped to 0..1 (obk_field_render),
+     * in levels 0..255, rounded once here so disc_row's lerp truncates. */
     {
-        const float cq = r->contrast * 256.0f;
         const int nv = r->n * r->n * 3;
         for (int i = 0; i < nv; i++) {
-            r->cf[i] = clamp_f((f->rgb[i] - 0.5f) * cq + 128.0f, -32000.0f, 32000.0f);
+            r->cf[i] = f->rgb[i] * 255.0f + 0.5f;
         }
     }
 
@@ -987,6 +1110,25 @@ void obk_raster_compose(uint16_t *px, int32_t stride_px, int32_t w, int32_t h,
     fr.mwq = r->mask_w << 16;
     fr.inv_dfx = UINT32_MAX / (uint32_t)(fr.dfx > 0 ? fr.dfx : 1);
     fr.inv_dex = UINT32_MAX / (uint32_t)(fr.dex > 0 ? fr.dex : 1);
+#if OBK_TINT_PERPIXEL
+    /* The wrapper filter, skipped outright when it is the identity. */
+    {
+        const int has_s = fabsf(p->sat - 1.0f) > 1e-4f;
+        const int has_h = fabsf(p->hue_deg) > 1e-3f;
+        fr.wrap.mode = (has_s ? 1 : 0) + (has_h ? 2 : 0);
+        fr.wrap.s10 = (int32_t)lrintf(p->sat * 1024.0f);
+        const float th = p->hue_deg * 3.14159265f / 180.0f;
+        const float c = cosf(th), sn = sinf(th);
+        const float hm[9] = {
+            0.213f + 0.787f * c - 0.213f * sn, 0.715f - 0.715f * c - 0.715f * sn, 0.072f - 0.072f * c + 0.928f * sn,
+            0.213f - 0.213f * c + 0.143f * sn, 0.715f + 0.285f * c + 0.140f * sn, 0.072f - 0.072f * c - 0.283f * sn,
+            0.213f - 0.213f * c - 0.787f * sn, 0.715f - 0.715f * c + 0.715f * sn, 0.072f + 0.928f * c + 0.072f * sn,
+        };
+        for (int i = 0; i < 9; i++) {
+            fr.wrap.m[i] = (int32_t)lrintf(hm[i] * 4096.0f);
+        }
+    }
+#endif
     fr.top_y = r->rim;           /* inset 0  rim       -> moved down */
     fr.bot_y = -1.2f * r->rim;   /* inset 0 -1.2 rim   -> moved up   */
 

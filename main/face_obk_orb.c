@@ -57,7 +57,7 @@ static esp_err_t init(lv_obj_t *canvas)
 {
     esp_err_t err = ESP_OK;
     if (s_field.rgb == NULL) { /* a retry after a raster failure must not re-allocate */
-        err = obk_field_init(&s_field, CONFIG_OPENBOT_ORB_LOWRES);
+        err = obk_field_init(&s_field, CONFIG_OPENBOT_ORB_LOWRES, CONFIG_OPENBOT_ORB_DIAMETER);
         if (err != ESP_OK) {
             return err;
         }
