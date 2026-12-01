@@ -70,9 +70,15 @@ menu "OpenBot Puck spike (Milestone 1)"
             Which overlap Experiment 1 provokes.
 
         config OPENBOT_DUAL_ARM_MIDTURN
-            bool "Mid-turn -- 3 s after the session is ready, while TTS streams down and the mic streams up"
+            bool "Mid-turn, while audio streams both ways"
+            help
+                3 s after the session is ready, while TTS streams down and
+                the mic streams up.
         config OPENBOT_DUAL_ARM_COLLIDE
-            bool "Collide -- in the soak's before_start hook, just before session start (+~400 ms), into Deepgram's handshake"
+            bool "Collide, into Deepgram's handshake"
+            help
+                In the soak's before_start hook, just before session start
+                (+~400 ms), so the OpenBot request meets Deepgram's handshake.
     endchoice
 
     config OPENBOT_ONE_AT_A_TIME
