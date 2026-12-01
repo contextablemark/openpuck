@@ -83,8 +83,18 @@ int main(void)
     CHECK(!obk_think_add_fallback(bare, "anthropic", "x"));
     cJSON_Delete(bare);
 
+    /* The list as it comes out with no failure, to compare against. */
+    char *full;
+    {
+        cJSON *r = settings(true);
+        cJSON *ag = cJSON_GetObjectItem(r, "agent");
+        obk_think_add_fallback(ag, "anthropic", "claude-haiku-4-5");
+        full = cJSON_PrintUnformatted(cJSON_GetObjectItem(ag, "think"));
+        cJSON_Delete(r);
+    }
     /* Out of memory at every allocation the call makes, in turn: it either
      * succeeds whole or leaves agent.think exactly as it was. */
+    bool swept = false;
     for (int at = 0; at < 64; at++) {
         cJSON *r = settings(true);
         cJSON *ag = cJSON_GetObjectItem(r, "agent");
@@ -99,7 +109,9 @@ int main(void)
         cJSON_InitHooks(NULL);
         cJSON *t = cJSON_GetObjectItem(ag, "think");
         if (ok) {
-            CHECK(cJSON_IsArray(t) && cJSON_GetArraySize(t) == 2);
+            char *now = cJSON_PrintUnformatted(t);
+            CHECK(now != NULL && strcmp(now, full) == 0);   /* whole, the same as with no failure */
+            free(now);
         } else {
             char *now = cJSON_PrintUnformatted(t);
             CHECK(now != NULL && strcmp(was, now) == 0);
@@ -108,9 +120,13 @@ int main(void)
         free(was);
         cJSON_Delete(r);
         if (!reached) {
+            CHECK(ok);
+            swept = true;
             break;   /* the call made fewer allocations than this: all covered */
         }
     }
+    CHECK(swept);
+    free(full);
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;

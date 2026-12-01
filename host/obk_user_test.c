@@ -16,6 +16,7 @@ const char *esp_err_to_name(esp_err_t err) { (void)err; return "ERR"; }
 static char s_saved[64];
 static bool s_have;
 static esp_err_t s_erase_err = ESP_OK;   /* what nvs_erase_key returns */
+static esp_err_t s_set_err = ESP_OK;     /* what nvs_set_str returns */
 
 esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *h) { (void)ns; (void)mode; *h = 1; return ESP_OK; }
 void nvs_close(nvs_handle_t h) { (void)h; }
@@ -30,6 +31,7 @@ esp_err_t nvs_get_str(nvs_handle_t h, const char *key, char *out, size_t *len)
 esp_err_t nvs_set_str(nvs_handle_t h, const char *key, const char *value)
 {
     (void)h; (void)key;
+    if (s_set_err != ESP_OK) return s_set_err;
     snprintf(s_saved, sizeof s_saved, "%s", value);
     s_have = true;
     return ESP_OK;
@@ -99,7 +101,18 @@ int main(void)
     s_erase_err = ESP_FAIL;
     CHECK(call("forget_user_name", "{}", out, sizeof out));
     CHECK(strstr(out, "forgotten") == NULL);
+    CHECK(obk_user_get()[0] == '\0');   /* still gone for this session */
     s_erase_err = ESP_OK;
+
+    /* Set when the flash write fails: used for this session, but the reply
+     * must not promise it is kept (the prompt says names survive unplugging). */
+    s_set_err = ESP_FAIL;
+    CHECK(call("set_user_name", "{\"name\":\"Sam\"}", out, sizeof out));
+    CHECK(strcmp(obk_user_get(), "Sam") == 0);
+    CHECK(strstr(out, "restart") != NULL);
+    s_set_err = ESP_OK;
+    CHECK(call("set_user_name", "{\"name\":\"Alex\"}", out, sizeof out));
+    CHECK(strstr(out, "restart") == NULL && s_have && strcmp(s_saved, "Alex") == 0);
 
     /* Forget for real. */
     CHECK(call("forget_user_name", "{}", out, sizeof out));
@@ -109,6 +122,7 @@ int main(void)
 
     /* The functions: both whole, or the array as it was, at every allocation
      * failure in turn. */
+    bool swept = false;
     for (int at = 0; at < 200; at++) {
         cJSON *arr = cJSON_CreateArray();
         cJSON_Hooks hooks = { failing_malloc, free };
@@ -127,9 +141,11 @@ int main(void)
         cJSON_Delete(arr);
         if (!reached) {
             CHECK(n == 2);
+            swept = true;
             break;
         }
     }
+    CHECK(swept);   /* reached an attempt with no failure: every allocation was covered */
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;

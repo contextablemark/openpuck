@@ -190,9 +190,15 @@ bool obk_user_tool(const char *name, const cJSON *fn, char *out, size_t cap)
     } else {
         (void)obk_user_get();
         strlcpy(s_user, clean, sizeof(s_user));
-        persist(s_user);
-        ESP_LOGI(TAG, "EVT username -> \"%s\"", s_user);
-        snprintf(out, cap, "You'll call them %s from now on. Say it back once.", s_user);
+        if (persist(s_user) != ESP_OK) {
+            /* In use now, but not on the flash: the prompt says names survive
+             * unplugging, so say this one may not. */
+            snprintf(out, cap, "Call them %s, but the device could not save it, so "
+                               "tell them it may be gone after a restart.", s_user);
+        } else {
+            ESP_LOGI(TAG, "EVT username -> \"%s\"", s_user);
+            snprintf(out, cap, "You'll call them %s from now on. Say it back once.", s_user);
+        }
     }
     cJSON_Delete(args);
     return true;
