@@ -10,3 +10,6 @@
 #ifndef CONFIG_OPENBOT_PERSONA /* openbot-puck hook */
 #define CONFIG_OPENBOT_PERSONA 0 /* openbot-puck hook */
 #endif /* openbot-puck hook */
+#ifndef CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+#define CONFIG_OPENBOT_USER_NAME 0 /* openbot-puck hook */
+#endif /* openbot-puck hook */

@@ -353,6 +353,16 @@ menu "OpenBot Puck spike (Milestone 1)"
             with fixture title and role lines). Milestone 2 will read the
             Bot's name, title and role from getBot instead.
 
+    config OPENBOT_USER_NAME
+        bool "Remember the person's name"
+        default n
+        help
+            Adds set_user_name and forget_user_name, saves the name in NVS
+            (dgagent/user_name), and adds prompt/obk-user.md, which tells
+            the voice the name or that it does not know it yet. Works with
+            or without OPENBOT_PERSONA. Off, the prompt and the functions
+            are upstream's.
+
     config OPENBOT_THINK_OVERRIDE
         bool "Use a different think model"
         default n

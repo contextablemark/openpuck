@@ -31,3 +31,8 @@ endif()
 if(CONFIG_OPENBOT_PERSONA)
     list(APPEND OPENBOT_EMBED prompt/openbot-identity.md)
 endif()
+
+if(CONFIG_OPENBOT_USER_NAME)
+    list(APPEND OPENBOT_SRCS obk_user.c obk_user_prompt.c)
+    list(APPEND OPENBOT_EMBED prompt/obk-user.md)
+endif()

@@ -36,6 +36,9 @@
 #if CONFIG_OPENBOT_THINK_FALLBACK /* openbot-puck hook */
 #include "obk_think.h" /* openbot-puck hook */
 #endif /* openbot-puck hook */
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+#include "obk_user.h" /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
 static const char *TAG = "dg_agent";
 
@@ -1891,6 +1894,13 @@ static void handle_function_call(const cJSON *root)
 
         char content[128];
 
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+        if (obk_user_tool(name->valuestring, fn, content, sizeof(content))) { /* openbot-puck hook */
+            send_function_response(id->valuestring, name->valuestring, content); /* openbot-puck hook */
+            continue; /* openbot-puck hook */
+        } /* openbot-puck hook */
+#endif /* openbot-puck hook */
+
 #if CONFIG_CLOCK
         if (clock_tool(name->valuestring, fn, id->valuestring)) {
             continue;
@@ -2857,6 +2867,9 @@ static esp_err_t send_settings(void)
     cJSON_AddStringToObject(reset_nparams, "type", "object");
     cJSON_AddObjectToObject(reset_nparams, "properties");
     cJSON_AddItemToArray(functions, reset_name);
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+    obk_user_add_functions(functions); /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
     cJSON *new_conv = cJSON_CreateObject();
     cJSON_AddStringToObject(new_conv, "name", "new_conversation");

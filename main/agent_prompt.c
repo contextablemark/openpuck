@@ -17,6 +17,9 @@
 #include "faces.h"
 #include "orb_colors.h"
 #include "voices.h"
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+#include "obk_user.h" /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
 static const char *TAG = "prompt";
 
@@ -45,6 +48,9 @@ PROMPT_BLOCK(session_md);
 #if CONFIG_OPENBOT_PERSONA /* openbot-puck hook */
 PROMPT_BLOCK(openbot_identity_md);
 #endif /* openbot-puck hook */
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+PROMPT_BLOCK(obk_user_md); /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
 typedef struct {
     const char *start;
@@ -68,6 +74,9 @@ static const block_t s_blocks[] = {
     { openbot_identity_md_start, openbot_identity_md_end, false },
 #else /* openbot-puck hook */
     { identity_md_start,     identity_md_end,     false },
+#endif /* openbot-puck hook */
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+    { obk_user_md_start, obk_user_md_end, false }, /* openbot-puck hook */
 #endif /* openbot-puck hook */
     { conversation_md_start, conversation_md_end, false },
     { speaking_md_start,     speaking_md_end,     false },
@@ -139,6 +148,9 @@ static const struct {
     { "voices",       voices_describe },
     { "faces",        faces_describe },
     { "colors",       orb_colors_describe },
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+    { "user",         obk_user_describe }, /* openbot-puck hook */
+#endif /* openbot-puck hook */
 };
 
 /* Room for the expansions, which are not known until they run. The catalogs are
