@@ -708,7 +708,7 @@ static void set_frame_period(void)
                           : s_sw_shown                 ? (sw_running() ? RING_FRAME_MS : SLEEP_FRAME_MS)
                                                        : FRAME_MS;
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
-    if (s_clock_shown && !s_display_off && s_face == &ui_face_obk_home) {   /* openbot-puck hook */
+    if (s_clock_shown && s_stopped && !s_display_off && s_face == &ui_face_obk_home) {   /* openbot-puck hook */
         if (set != CONFIG_OPENBOT_HOME_IDLE_FRAME_MS) {   /* openbot-puck hook */
             set = CONFIG_OPENBOT_HOME_IDLE_FRAME_MS;   /* openbot-puck hook */
             lv_timer_set_period(s_frame_timer, set);   /* openbot-puck hook */

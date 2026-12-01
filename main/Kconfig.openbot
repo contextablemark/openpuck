@@ -339,8 +339,11 @@ menu "OpenBot Puck spike (Milestone 1)"
         default 100
         range 50 500
         help
-            How often the idle clock draws, on battery and on external power
-            alike (the stock clock's are 200 and 100 ms). The rings turn and
+            How often the idle clock draws while no session is running, on
+            battery and on external power alike (the stock clock's are 200
+            and 100 ms). Swiped up over a live session it keeps the stock
+            200 ms, which leaves the echo canceller its share of the core.
+            The rings turn and
             the fade-in runs in real time at any period: a frame's step is
             capped at twice the period, so only a frame more than twice late
             slows them. At rest the rings move about 1 to 1.7 px a frame at
