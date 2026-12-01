@@ -43,6 +43,7 @@ bool obk_think_add_fallback(cJSON *agent, const char *type, const char *model)
     cJSON_DetachItemViaPointer(agent, think);
     cJSON_AddItemToArray(list, think);
     cJSON_AddItemToArray(list, fallback);
-    cJSON_AddItemToObject(agent, "think", list);
+    /* CS: the key is not copied, so this cannot fail and lose agent.think. */
+    cJSON_AddItemToObjectCS(agent, "think", list);
     return true;
 }

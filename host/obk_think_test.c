@@ -8,6 +8,17 @@
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
+/* Fails the allocation numbered s_fail_at (counting from 0), and every one
+ * after it, while armed. */
+static int s_allocs, s_fail_at = -1;
+static void *failing_malloc(size_t n)
+{
+    if (s_fail_at >= 0 && s_allocs++ >= s_fail_at) {
+        return NULL;
+    }
+    return malloc(n);
+}
+
 static cJSON *settings(bool with_functions)
 {
     const char *j = with_functions
@@ -71,6 +82,35 @@ int main(void)
     cJSON *bare = cJSON_Parse("{\"listen\":{}}");
     CHECK(!obk_think_add_fallback(bare, "anthropic", "x"));
     cJSON_Delete(bare);
+
+    /* Out of memory at every allocation the call makes, in turn: it either
+     * succeeds whole or leaves agent.think exactly as it was. */
+    for (int at = 0; at < 64; at++) {
+        cJSON *r = settings(true);
+        cJSON *ag = cJSON_GetObjectItem(r, "agent");
+        char *was = cJSON_PrintUnformatted(cJSON_GetObjectItem(ag, "think"));
+        cJSON_Hooks hooks = { failing_malloc, free };
+        cJSON_InitHooks(&hooks);
+        s_allocs = 0;
+        s_fail_at = at;
+        const bool ok = obk_think_add_fallback(ag, "anthropic", "claude-haiku-4-5");
+        const bool reached = s_allocs > at;
+        s_fail_at = -1;
+        cJSON_InitHooks(NULL);
+        cJSON *t = cJSON_GetObjectItem(ag, "think");
+        if (ok) {
+            CHECK(cJSON_IsArray(t) && cJSON_GetArraySize(t) == 2);
+        } else {
+            char *now = cJSON_PrintUnformatted(t);
+            CHECK(now != NULL && strcmp(was, now) == 0);
+            free(now);
+        }
+        free(was);
+        cJSON_Delete(r);
+        if (!reached) {
+            break;   /* the call made fewer allocations than this: all covered */
+        }
+    }
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
