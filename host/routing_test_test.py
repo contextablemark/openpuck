@@ -54,6 +54,20 @@ def test_strips_set_name():
     assert settings == before
 
 
+def test_drops_greeting():
+    # The device's greeting is spoken right after SettingsApplied, and its
+    # ConversationText and AgentAudioDone would end a case before the model
+    # answers the injected phrase.
+    settings = {"type": "Settings", "agent": {
+        "greeting": "I'm here.",
+        "think": {"provider": {"type": "open_ai", "model": "gpt-5.4-mini"},
+                  "prompt": "p", "functions": []}}}
+    before = copy.deepcopy(settings)
+    out = rt.prepare_settings(settings, "gpt-4.1-mini")
+    assert "greeting" not in out["agent"]
+    assert settings == before
+
+
 def test_adds_ask_bot_schema():
     settings = {"type": "Settings", "agent": {"think": {
         "provider": {"type": "open_ai", "model": "gpt-5.4-mini"},

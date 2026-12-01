@@ -56,6 +56,9 @@ def provider_type(model):
 
 def prepare_settings(settings, model):
     out = copy.deepcopy(settings)
+    # The greeting plays after SettingsApplied; its ConversationText and
+    # AgentAudioDone would end the case before the injected phrase is answered.
+    out["agent"].pop("greeting", None)
     think = out["agent"]["think"]
     think["provider"] = {"type": provider_type(model), "model": model}
     funcs = [f for f in think.get("functions", [])
