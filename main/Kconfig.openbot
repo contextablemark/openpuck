@@ -106,12 +106,12 @@ menu "OpenBot Puck spike (Milestone 1)"
             API paths.
 
     config OPENBOT_API_KEY
-        string "OpenBot API key (first-boot seed only)"
+        string "OpenBot API key"
         default ""
         help
-            Seeds the key on the first boot of the spike. Storing it in NVS is
-            Milestone 2, so until then it lives in the build. Never commit a
-            real key: keep it in your untracked sdkconfig only.
+            The obk_ key the spike's client sends on every request, read from
+            the build (obk_client.c). Storing it in NVS is Milestone 2. Never
+            commit a real key: keep it in your untracked sdkconfig only.
 
     config OPENBOT_BOT_ID
         string "OpenBot Bot id"
@@ -357,10 +357,12 @@ menu "OpenBot Puck spike (Milestone 1)"
         bool "Use the OpenBot Bot's persona"
         default n
         help
-            In Milestone 1 this swaps the identity.md prompt block for
-            prompt/openbot-identity.md (the persona plus the routing rule,
-            with fixture title and role lines). Milestone 2 will read the
-            Bot's name, title and role from getBot instead.
+            Swaps the identity.md prompt block for prompt/openbot-identity.md:
+            the puck's own name ({{name}}) and the rule for handing requests
+            to OpenBot through ask_bot. The device does not register ask_bot
+            until Milestone 2, so on the board this prompt describes a
+            function the model cannot call; in Milestone 1 it is for the
+            routing harness (host/routing_test.py), which adds ask_bot itself.
 
     config OPENBOT_USER_NAME
         bool "Remember the person's name"
