@@ -3,8 +3,10 @@
 Does the think model call `ask_bot` for your work and only for your work
 (Decision 7)? Each utterance is sent as text through `InjectUserMessage`, one
 fresh Agent session per utterance, with the puck's real prompt and function
-list plus `ask_bot`. Nothing is spoken into the agent: the text goes in through
-`InjectUserMessage`, and the audio it sends back is ignored.
+list plus `ask_bot` (less `set_name` and `reset_name`, and without the device's
+greeting, which would end a case before the model answers). Nothing is spoken
+into the agent: the text goes in through `InjectUserMessage`, and the audio it
+sends back is ignored.
 
 ## Files
 
