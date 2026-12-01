@@ -64,8 +64,12 @@
 #include "wifi_creds.h"
 #include "wifi_prov.h"
 #include "wifi_sta.h"
+#if CONFIG_OPENBOT_SPIKE_SOAK /* openbot-puck hook */
 #include "spike_soak.h"   /* openbot-puck hook */
+#endif /* openbot-puck hook */
+#if CONFIG_OPENBOT_SPIKE_DUAL /* openbot-puck hook */
 #include "obk_spike.h"   /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
 static const char *TAG = "main";
 
@@ -1095,8 +1099,12 @@ void app_main(void)
      * the portal is about to overwrite.
      */
     ESP_ERROR_CHECK(session_ctl_start(&s_callbacks));
+#if CONFIG_OPENBOT_SPIKE_SOAK /* openbot-puck hook */
     spike_soak_start();   /* openbot-puck hook */
+#endif /* openbot-puck hook */
+#if CONFIG_OPENBOT_SPIKE_DUAL /* openbot-puck hook */
     obk_spike_start();   /* openbot-puck hook */
+#endif /* openbot-puck hook */
     net_probe_init();                    /* bench only; see net_probe.h */
     wifi_wedge_init();                   /* P4 only; see wifi_wedge.h */
     session_ctl_request_start();
