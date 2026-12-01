@@ -353,6 +353,23 @@ menu "OpenBot Puck spike (Milestone 1)"
             with fixture title and role lines). Milestone 2 will read the
             Bot's name, title and role from getBot instead.
 
+    config OPENBOT_THINK_OVERRIDE
+        bool "Use a different think model"
+        default n
+        help
+            Replaces the think model upstream hard-codes in send_settings()
+            (gpt-5.4-mini) with OPENBOT_THINK_MODEL. Off, the Settings message
+            is upstream's, byte for byte.
+
+    config OPENBOT_THINK_MODEL
+        string "Think model"
+        depends on OPENBOT_THINK_OVERRIDE
+        default "gpt-4.1-mini"
+        help
+            An open_ai think model the Agent API accepts. gpt-4.1-mini is the
+            one that met every bar in the routing test
+            (docs/notes/routing-2026-11-30.md, re-run with "ask OpenBot").
+
 endmenu
 
 choice UI_DEFAULT_FACE_CHOICE

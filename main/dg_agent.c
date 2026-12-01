@@ -2540,7 +2540,11 @@ static esp_err_t send_settings(void)
     cJSON *think = cJSON_AddObjectToObject(agent, "think");
     cJSON *think_provider = cJSON_AddObjectToObject(think, "provider");
     cJSON_AddStringToObject(think_provider, "type", "open_ai");
+#if CONFIG_OPENBOT_THINK_OVERRIDE /* openbot-puck hook */
+    cJSON_AddStringToObject(think_provider, "model", CONFIG_OPENBOT_THINK_MODEL); /* openbot-puck hook */
+#else /* openbot-puck hook */
     cJSON_AddStringToObject(think_provider, "model", "gpt-5.4-mini");
+#endif /* openbot-puck hook */
 
     /*
      * The persona, assembled from the blocks in main/prompt. Built in PSRAM and freed
