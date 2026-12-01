@@ -373,7 +373,11 @@ void obk_home_rot_advance(obk_home_rot_t rot[OBK_HOME_RINGS], float e, float dt)
         const float c = floorf(f);
         rot[k].cells += (int32_t)c;
         f -= c;
-        rot[k].frac = f < 1.0f ? f : 0.0f;
+        if (f >= 1.0f) { /* f - c rounded up to 1: carry it, as rot_set does */
+            f = 0.0f;
+            rot[k].cells++;
+        }
+        rot[k].frac = f;
     }
 }
 

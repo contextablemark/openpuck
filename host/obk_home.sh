@@ -121,6 +121,7 @@ $T --rings seq || fail=1
 $T --scale 200 seq || fail=1
 $T --scale 200 --rings seq || fail=1
 $T overlay || fail=1
+$T rotcarry || fail=1
 $T --stripes 4 overlay || fail=1
 $T --rings overlay || fail=1
 $T --rings --gain 175 overlay || fail=1

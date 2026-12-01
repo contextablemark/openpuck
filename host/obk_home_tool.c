@@ -320,6 +320,30 @@ static int idle_parity(void)
     return fail;
 }
 
+/* ---------------- rotation carry ---------------- */
+
+/* A step too small to show must not move a ring by a whole cell. Ring 1 turns
+ * backwards, so from frac 0 a tiny step lands a hair below zero, and
+ * frac - floor(frac) rounds up to exactly 1.0f. */
+static int rotcarry(void)
+{
+    int fail = 0;
+    for (int k = 0; k < 3; k++) {
+        obk_home_rot_t rot[3];
+        for (int j = 0; j < 3; j++) {
+            rot[j] = (obk_home_rot_t){ .cells = 10, .frac = 0.0f };
+        }
+        obk_home_rot_advance(rot, 0.0f, 1e-9f);
+        const double moved = (rot[k].cells + (double)rot[k].frac) - 10.0;
+        if (fabs(moved) > 0.01) {
+            printf("rotcarry: ring %d moved %.3f cells on a 1 ns step\n", k, moved);
+            fail = 1;
+        }
+    }
+    printf("rotcarry %s\n", fail ? "FAILED" : "ok");
+    return fail;
+}
+
 /* ---------------- incremental frames ---------------- */
 
 static int seq(void)
@@ -869,6 +893,9 @@ int main(int argc, char **argv)
     if (strcmp(mode, "overlay") == 0) {
         return overlay();
     }
+    if (strcmp(mode, "rotcarry") == 0) {
+        return rotcarry();
+    }
     if (strcmp(mode, "specparity") == 0) {
         return spec_parity();
     }
@@ -890,6 +917,6 @@ int main(int argc, char **argv)
         return sheet(argv[a + 1], argv[a + 2]);
     }
     fprintf(stderr, "usage: obk_home_tool [--rings] [--stripes N] [--scale PCT] [--gain PCT] [--spec] [--idle] "
-                    "parity | specparity | idleparity | seq | overlay | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
+                    "parity | specparity | idleparity | seq | overlay | rotcarry | states DIR | puck DIR | web T INTRO E OUT | sheet VIDDIR OUTDIR\n");
     return 2;
 }
