@@ -117,6 +117,13 @@ typedef struct {
     int16_t dx, dy;
 } mark_t;
 
+/* Field by field: mwant is filled from a compound literal, whose padding is
+ * unspecified, so a memcmp could see a change that is not there. */
+static bool mark_eq(const mark_t *a, const mark_t *b)
+{
+    return a->on == b->on && a->pct == b->pct && a->opa == b->opa && a->dx == b->dx && a->dy == b->dy;
+}
+
 /* PSRAM, with the pixels: the two texts are 120 bytes internal RAM need not
  * hold. */
 typedef struct {
@@ -569,7 +576,7 @@ void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t)
         inv_add(&s_inv, &s_box);
         s_drawn = false;
     }
-    if (s_mdrawn && memcmp(&s_i->mwant, &s_i->mshown, sizeof s_i->mwant) != 0) {
+    if (s_mdrawn && !mark_eq(&s_i->mwant, &s_i->mshown)) {
         s_st.px += restore_rows(s_i->msave, px, stride, &s_mbox, 0, s_h - 1);
         inv_add(&s_minv, &s_mbox);
         s_mdrawn = false;
