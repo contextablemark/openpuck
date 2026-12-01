@@ -126,6 +126,12 @@ void obk_home_last_stats(obk_home_stats_t *s);
  * the intro grows the field the rings are smaller still. */
 float obk_home_clear_radius(void);
 
+/* Something else blacked the canvas and has handed it back (ui.c calls this
+ * when the panel, the ring, Echo or the stopwatch close straight to the
+ * face). The openbot_home face draws its next frame whole, even frozen.
+ * Defined in face_obk_home.c. */
+void obk_home_canvas_back(void);
+
 #ifdef OBK_HOST_TEST
 /* The gradient alone as it stands on the canvas, each band from the grid it was
  * last drawn from, black off the glass (NULL with the glow off). */

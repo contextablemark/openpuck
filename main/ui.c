@@ -512,6 +512,7 @@ static inline lv_area_t signal_box(void)
 
 #if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
 extern const ui_face_t ui_face_obk_home;   /* openbot-puck hook */
+void obk_home_canvas_back(void);   /* openbot-puck hook */
 #endif   /* openbot-puck hook */
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
 #include "obk_home_caption.h"   /* openbot-puck hook */
@@ -3219,6 +3220,11 @@ static void frame_timer_cb(lv_timer_t *timer)
         s_clock_shown = clock;
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
         obk_home_idle_owner(clock, was_taken);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
+        if (was_taken && !panel && !clock && !ring_up && !sw_up && !echo_up) {   /* openbot-puck hook */
+            obk_home_canvas_back();   /* openbot-puck hook */
+        }   /* openbot-puck hook */
 #endif   /* openbot-puck hook */
         s_sw_up = sw_up;
         s_echo_up = echo_up;

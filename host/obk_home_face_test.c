@@ -570,6 +570,30 @@ int main(int argc, char **argv)
     check(fabs(turn2 - 0.075 * 64 / 6.2831853) < 1e-3, "ring 2 turns +0.075 rad/s", turn2, 0.075 * 64 / 6.2831853);
     check(fabs(f->t - (7.0 + 46 * dt)) < 1e-3, "clock runs at real time", f->t, 7.0 + 46 * dt);
 
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION || CONFIG_OPENBOT_HOME_IDLE_CLOCK
+    printf("face (canvas handed back):\n");
+    {
+        /* The panel, the ring, Echo and the stopwatch black the canvas when
+         * they close straight to the face: one frame later the field must be
+         * whole again, and so it must when the session is frozen. */
+        uint16_t *px = (uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+        memset(px, 0, 466 * 466 * sizeof(uint16_t));
+        obk_home_canvas_back();
+        frame(dt);
+        const int n = not_field(canvas, 0, 0, 465, 465);
+        check(n == 0, "blacked and handed back: next frame whole", n, 0);
+        s_ctx.frozen = true;
+        frame(dt);
+        memset(px, 0, 466 * 466 * sizeof(uint16_t));
+        obk_home_canvas_back();
+        frame(dt);
+        const int nf = not_field(canvas, 0, 0, 465, 465);
+        check(nf == 0, "frozen, blacked and handed back: drawn whole", nf, 0);
+        s_ctx.frozen = false;
+        frame(dt);
+    }
+#endif
+
     printf("face (a session starts):\n");
     s_ctx.stopped = false;
     s_ctx.behaviour = UI_BEHAVIOUR_CONNECTING;

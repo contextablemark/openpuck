@@ -164,6 +164,7 @@ static float s_intro;
 static float s_e_ring, s_e_glow;
 static bool s_was_stopped;
 static bool s_drawn;         /* a frame is on the canvas since activation */
+static bool s_canvas_back;   /* the canvas was blacked and handed back: draw it whole */
 static obk_home_rot_t s_rot[OBK_HOME_RINGS];
 #if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
 static float s_spec;         /* the spectrum ring's fade, 0..1 */
@@ -385,20 +386,26 @@ static void account(int64_t total_us, bool idle)
 
 static void render(const ui_render_ctx_t *ctx)
 {
+    /* Back from the idle clock, or from anything else that blacked the canvas
+     * (obk_home_canvas_back): what was drawn goes with it, and this frame is
+     * drawn whole (even frozen). */
+    bool whole = s_canvas_back;
+    s_canvas_back = false;
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK
     s_wall_us = ctx->now_us;
-    if (s_idle) {
-        /* Back from the idle clock: its time goes with everything else, and
-         * this frame is drawn whole (even frozen). */
-        s_idle = false;
+    whole = whole || s_idle;
+    s_idle = false;
+#endif
+    if (whole) {
         obk_home_clear(ctx->canvas);
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK
         obk_home_idle_text_reset();
+#endif
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
         obk_home_caption_activate();
 #endif
         s_drawn = false;
     }
-#endif
     if (s_t0_us == 0) {
         s_t0_us = ctx->now_us;
     }
@@ -504,6 +511,11 @@ static void render(const ui_render_ctx_t *ctx)
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
     account(t_drawn - t_start, false);
 #endif
+}
+
+void obk_home_canvas_back(void)
+{
+    s_canvas_back = true;
 }
 
 const ui_face_t ui_face_obk_home = {
