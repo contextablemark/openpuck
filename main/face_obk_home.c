@@ -144,8 +144,11 @@ static uint32_t caption_ink(uint32_t tint)
 #define IDLE_FADE_S 1.5f
 /* The idle clock's step at most: twice its frame period, so a late frame
  * keeps the rings and the fade in real time (DT_CAP_S would slow them once the
- * period passes 100 ms, and through jitter at 100 ms itself). */
-#define IDLE_DT_CAP_S (2.0f * (float)CONFIG_OPENBOT_HOME_IDLE_FRAME_MS / 1000.0f)
+ * period passes 100 ms, and through jitter at 100 ms itself). Over a live
+ * session ui.c keeps the stock 200 ms (SLEEP_FRAME_MS), so never below
+ * twice that. */
+#define IDLE_PERIOD_MS (CONFIG_OPENBOT_HOME_IDLE_FRAME_MS > 200 ? CONFIG_OPENBOT_HOME_IDLE_FRAME_MS : 200)
+#define IDLE_DT_CAP_S (2.0f * (float)IDLE_PERIOD_MS / 1000.0f)
 /* How much of the rings' alpha the idle clock takes away, once faded. */
 #define IDLE_DIM (1.0f - CONFIG_OPENBOT_HOME_IDLE_GAIN_PCT / 100.0f)
 /* The stock clock's burn-in drift (ui_clock.c): a 3 px Lissajous, 17 minutes

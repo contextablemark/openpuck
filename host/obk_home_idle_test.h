@@ -539,14 +539,17 @@ static void idle_tests(lv_obj_t *canvas)
     check(fabs(spun - spun_want) < 0.02 * spun_want && fabs(f->t - fa.t - (i_end - 1) * dt) < 1e-3, rate, spun,
           spun_want);
     /* A frame late by most of a period (jitter), then one twice late: both
-     * in real time; one later still is a stall, held to twice the period. */
-    static const double LATE[3] = { 1.9, 2.0, 5.0 };
-    for (int k = 0; k < 3; k++) {
+     * in real time; so is one late over a live session, where ui.c keeps the
+     * stock 200 ms; one later still is a stall, held to twice the slower of
+     * the two periods. */
+    const double cap = 2.0 * fmax(dt, 0.2);
+    const double LATE[4] = { 1.9 * dt, 2.0 * dt, 1.9 * 0.2, 5.0 * fmax(dt, 0.2) };
+    for (int k = 0; k < 4; k++) {
         const obk_home_frame_t fb = *f;
-        f = iframe(dt * LATE[k], &w);
-        const double step = fmin(LATE[k], 2.0) * dt;
+        f = iframe(LATE[k], &w);
+        const double step = fmin(LATE[k], cap);
         const double got = turns(&f->rot[0]) - turns(&fb.rot[0]), want_t = 0.045 * 84 / 6.2831853 * step;
-        snprintf(rate, sizeof rate, "a frame %.1f periods on: the rings %.2f s on", LATE[k], step);
+        snprintf(rate, sizeof rate, "a frame %.2f s on: the rings %.2f s on", LATE[k], step);
         check(fabs(got - want_t) < 0.02 * want_t, rate, got, want_t);
     }
     check(f->e_ring < 0.01f && f->spec.gain == 0.0f, "energy 0, no spectrum ring", f->e_ring, 0.0);

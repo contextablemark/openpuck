@@ -127,8 +127,8 @@ void obk_home_last_stats(obk_home_stats_t *s);
 float obk_home_clear_radius(void);
 
 /* Something else blacked the canvas and has handed it back (ui.c calls this
- * when the panel, the ring, Echo or the stopwatch close straight to the
- * face). The openbot_home face draws its next frame whole, even frozen.
+ * when the panel, the ring, Echo, the stopwatch or the clock close straight
+ * to the face). The openbot_home face draws its next frame whole, even frozen.
  * Defined in face_obk_home.c. */
 void obk_home_canvas_back(void);
 
