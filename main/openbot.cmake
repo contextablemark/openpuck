@@ -24,6 +24,10 @@ if(CONFIG_OPENBOT_HOME_IDLE_CLOCK)
     list(APPEND OPENBOT_SRCS obk_home_idle.c)
 endif()
 
+if(CONFIG_OPENBOT_THINK_FALLBACK)
+    list(APPEND OPENBOT_SRCS obk_think.c)
+endif()
+
 if(CONFIG_OPENBOT_PERSONA)
     list(APPEND OPENBOT_EMBED prompt/openbot-identity.md)
 endif()

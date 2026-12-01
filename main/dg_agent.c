@@ -33,6 +33,9 @@
 #include "session_ctl.h"
 #include "ui.h"
 #include "voices.h"
+#if CONFIG_OPENBOT_THINK_FALLBACK /* openbot-puck hook */
+#include "obk_think.h" /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
 static const char *TAG = "dg_agent";
 
@@ -3015,6 +3018,12 @@ static esp_err_t send_settings(void)
         }
     }
 
+#if CONFIG_OPENBOT_THINK_FALLBACK /* openbot-puck hook */
+    if (!obk_think_add_fallback(agent, CONFIG_OPENBOT_THINK_FALLBACK_TYPE, /* openbot-puck hook */
+                                CONFIG_OPENBOT_THINK_FALLBACK_MODEL)) { /* openbot-puck hook */
+        ESP_LOGW(TAG, "think fallback not added; one provider this session"); /* openbot-puck hook */
+    } /* openbot-puck hook */
+#endif /* openbot-puck hook */
     esp_err_t err = send_json(root, "Settings");
     cJSON_Delete(root);
     return err;
