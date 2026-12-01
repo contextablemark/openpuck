@@ -161,7 +161,7 @@ async def run_case(settings, text):
         while True:
             left = deadline - time.monotonic()
             m = await s.wait({"ConversationText", "FunctionCallRequest", "FunctionCallCancelled",
-                              "AgentAudioDone", "InjectionRefused"}, left) if left > 0 else None
+                              "AgentAudioDone", "InjectionRefused", "Warning"}, left) if left > 0 else None
             if m is None:
                 events.append({"type": "Timeout", "_t": time.monotonic() - t0})
                 break
@@ -217,6 +217,13 @@ async def run_all(base, models, runs, cases, results_path=None):
                     if end is not None:
                         print(f"ERRORED {model} run{run} {c['id']}: {describe_end(end)}",
                               file=sys.stderr, flush=True)
+                    # A provider's own reason (a 429, billing_not_active ...) arrives
+                    # only as a Warning before FAILED_TO_THINK, or before a fallback.
+                    for e in events:
+                        if e.get("type") == "Warning":
+                            print(f"WARNING {model} run{run} {c['id']}: "
+                                  f"{' '.join(str(e.get('description', '')).split())[:300]}",
+                                  file=sys.stderr, flush=True)
                     if w:
                         w.writerow(row_cells(row))
                         f.flush()
