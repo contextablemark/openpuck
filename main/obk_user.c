@@ -78,8 +78,8 @@ const char *obk_user_get(void)
 }
 
 /* Saves `name`, or erases the key when it is NULL. The session keeps the
- * change either way; only the next boot loses it, so failure is a warning. */
-static void persist(const char *name)
+ * change either way; only the next boot sees the difference. */
+static esp_err_t persist(const char *name)
 {
     nvs_handle_t h;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
@@ -97,6 +97,7 @@ static void persist(const char *name)
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "could not persist user name: %s", esp_err_to_name(err));
     }
+    return err;
 }
 
 void obk_user_add_functions(cJSON *functions)
@@ -105,38 +106,46 @@ void obk_user_add_functions(cJSON *functions)
      * The description carries the rules, as set_name's does: the model is
      * passing on something it heard, and set_name is right next to this one,
      * so each says which name it is for.
+     *
+     * Both are built whole before either is added, so out of memory leaves
+     * the array as it was rather than sending a half-built function.
      */
     cJSON *set = cJSON_CreateObject();
     cJSON *forget = cJSON_CreateObject();
-    if (set == NULL || forget == NULL) {
+    bool ok = set != NULL && forget != NULL;
+
+    cJSON *params = ok ? cJSON_AddObjectToObject(set, "parameters") : NULL;
+    cJSON *props = (params != NULL) ? cJSON_AddObjectToObject(params, "properties") : NULL;
+    cJSON *prop = (props != NULL) ? cJSON_AddObjectToObject(props, "name") : NULL;
+    cJSON *required = (params != NULL) ? cJSON_AddArrayToObject(params, "required") : NULL;
+    /* Adding to an array cannot fail once both exist, so req_name is never left loose. */
+    cJSON *req_name = (required != NULL) ? cJSON_CreateString("name") : NULL;
+    ok = ok && req_name != NULL && cJSON_AddItemToArray(required, req_name)
+        && cJSON_AddStringToObject(set, "name", "set_user_name") != NULL
+        && cJSON_AddStringToObject(set, "description",
+               "Remember the PERSON's own name, the one they want you to call them. Use "
+               "when they tell you their name or ask you to call them something. Pass "
+               "ONLY the name itself, spelled as a name and capitalised, not the sentence "
+               "you heard it in. If you did not catch it clearly, ask them to say it "
+               "again instead of guessing. Do not call this when they are naming YOU; "
+               "that is set_name.") != NULL
+        && cJSON_AddStringToObject(params, "type", "object") != NULL
+        && cJSON_AddStringToObject(prop, "type", "string") != NULL;
+
+    cJSON *fparams = ok ? cJSON_AddObjectToObject(forget, "parameters") : NULL;
+    ok = ok && fparams != NULL
+        && cJSON_AddStringToObject(forget, "name", "forget_user_name") != NULL
+        && cJSON_AddStringToObject(forget, "description",
+               "Forget the person's own name. Use only when they ask you to forget it "
+               "or stop calling them by it.") != NULL
+        && cJSON_AddStringToObject(fparams, "type", "object") != NULL
+        && cJSON_AddObjectToObject(fparams, "properties") != NULL;
+
+    if (!ok) {
         cJSON_Delete(set);
         cJSON_Delete(forget);
         return;
     }
-    cJSON_AddStringToObject(set, "name", "set_user_name");
-    cJSON_AddStringToObject(set, "description",
-        "Remember the PERSON's own name, the one they want you to call them. Use "
-        "when they tell you their name or ask you to call them something. Pass "
-        "ONLY the name itself, spelled as a name and capitalised, not the sentence "
-        "you heard it in. If you did not catch it clearly, ask them to say it "
-        "again instead of guessing. Do not call this when they are naming YOU; "
-        "that is set_name.");
-    cJSON *params = cJSON_AddObjectToObject(set, "parameters");
-    cJSON_AddStringToObject(params, "type", "object");
-    cJSON *props = cJSON_AddObjectToObject(params, "properties");
-    cJSON *prop = cJSON_AddObjectToObject(props, "name");
-    cJSON_AddStringToObject(prop, "type", "string");
-    cJSON *required = cJSON_AddArrayToObject(params, "required");
-    cJSON_AddItemToArray(required, cJSON_CreateString("name"));
-
-    cJSON_AddStringToObject(forget, "name", "forget_user_name");
-    cJSON_AddStringToObject(forget, "description",
-        "Forget the person's own name. Use only when they ask you to forget it "
-        "or stop calling them by it.");
-    cJSON *fparams = cJSON_AddObjectToObject(forget, "parameters");
-    cJSON_AddStringToObject(fparams, "type", "object");
-    cJSON_AddObjectToObject(fparams, "properties");
-
     cJSON_AddItemToArray(functions, set);
     cJSON_AddItemToArray(functions, forget);
 }
@@ -146,7 +155,12 @@ bool obk_user_tool(const char *name, const cJSON *fn, char *out, size_t cap)
     if (strcmp(name, "forget_user_name") == 0) {
         (void)obk_user_get();   /* so a later lazy load cannot bring it back */
         s_user[0] = '\0';
-        persist(NULL);
+        if (persist(NULL) != ESP_OK) {
+            /* The flash still has it, so it comes back at the next boot. */
+            snprintf(out, cap, "You'll stop using their name now, but the device could not "
+                               "erase it, so tell them it may come back after a restart.");
+            return true;
+        }
         ESP_LOGI(TAG, "EVT username -> (forgotten)");
         snprintf(out, cap, "Their name is forgotten. Don't use it from here on.");
         return true;
@@ -168,7 +182,9 @@ bool obk_user_tool(const char *name, const cJSON *fn, char *out, size_t cap)
 
     char clean[OBK_USER_MAX];
     if (!sanitise(wanted, clean, sizeof(clean))) {
-        ESP_LOGW(TAG, "refused user name \"%s\"", (wanted != NULL) ? wanted : "(null)");
+        /* Not the text itself: it came from speech, and a newline in it would
+         * forge a log line of its own. */
+        ESP_LOGW(TAG, "refused user name (%u bytes)", (unsigned)((wanted != NULL) ? strlen(wanted) : 0));
         snprintf(out, cap, "That name will not work on this device. Ask them to say "
                            "just their name on its own.");
     } else {
