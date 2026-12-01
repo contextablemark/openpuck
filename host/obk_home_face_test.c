@@ -257,20 +257,23 @@ static void caption_tests(lv_obj_t *canvas, double dt)
     s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
     s_ctx.source = UI_SRC_AGENT;
     f = frame(dt);
-    check(f->spec.gain > 0.0f && CAP(canvas) == ALL(canvas), "speaking: the spectrum ring fades before any caption",
+    check(f->spec.gain > 0.0f && CAP(canvas) == 0, "speaking: the spectrum ring fades before any caption",
           f->spec.gain, 0.5);
     frames(4, dt);
     f = obk_home_test_last(NULL);
     check(f->spec.gain == 0.0f && CAP(canvas) > 0, "then the caption, the spectrum ring gone", CAP(canvas), 1);
 #endif
     (void)f;
+    const int cap_before = CAP(canvas); /* "Anything else?" */
     /* A session that fails mid-sentence: the face holds its last frame, but
      * the line comes off (the status word takes the centre). */
+    s_fill = 0; /* "Anything else?" has played */
     obk_home_caption_text("assistant", "Let me look that up for you.");
     s_queued += 40000;
     s_fill += 40000 - 3 * per_frame;
     frames(2, dt);
-    check(CAP(canvas) > 0, "a line up", CAP(canvas), 1);
+    const int cap_line = CAP(canvas);
+    check(cap_line > 0 && cap_line != cap_before, "a line up: the new sentence's", cap_line, 1);
     s_ctx.frozen = true;
     frame(dt);
     check(ALL(canvas) == 0, "frozen: the line is taken off, nothing left", ALL(canvas), 0);

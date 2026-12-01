@@ -68,7 +68,8 @@ static void send_sets_idempotency_key(void)
     ok &= streq(fake_http_url(), ORG_URL "/c-1/messages");
     ok &= streq(fake_http_body(), "{\"id\":\"m-1\",\"text\":\"hi\",\"botId\":\"agent_bot\"}");
 
-    /* The key belongs to the send, not to the handle. */
+    /* A GET carries no key. (Each request opens a fresh handle, so this
+     * checks the request, not that a key set earlier was removed.) */
     fake_http_push(200, "{\"run\":{\"id\":\"r-1\",\"outcome\":null}}", false);
     ok &= obk_get_run("c-1", "r-1", &r) == ESP_OK;
     ok &= fake_http_header("Idempotency-Key") == NULL;

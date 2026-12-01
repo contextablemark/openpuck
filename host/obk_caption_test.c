@@ -248,11 +248,12 @@ static void playback_tests(void)
 
     /* Barge-in mid-sentence: the ring is flushed, the store cleared, and the
      * reply's audio still in flight queues again: it must not bring it back. */
+    drained = queued; /* the earlier lines have played */
     obk_cap_push(&st, "This is a long answer that the user interrupts.", queued);
     queued += 80000;
     play(3840 + 1000);
     v = view(1);
-    check(v.line != NULL, "a reply playing");
+    check(v.line != NULL && strncmp(v.line, "This is a long", 14) == 0, "a reply playing: its own line");
     obk_cap_clear(&st);
     drained = queued; /* the flush */
     v = view(1);

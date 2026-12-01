@@ -152,11 +152,11 @@ for v in $VARIANTS; do
     rm -rf "$OUT/$v"
     mkdir -p "$OUT/$v"
     case $v in
-    rings) $T --rings states "$OUT/$v" ;;
-    board) $T --rings --gain 175 states "$OUT/$v" ;;
+    rings) $T --rings states "$OUT/$v" || fail=1 ;;
+    board) $T --rings --gain 175 states "$OUT/$v" || fail=1 ;;
     face) ./build/obk_home_face_board_r179 --golden-caption "$OUT/$v" || fail=1 ;;
     idle) ./build/obk_home_face_board_r179 --golden "$OUT/$v" || fail=1 ;;
-    *) $T states "$OUT/$v" ;;
+    *) $T states "$OUT/$v" || fail=1 ;;
     esac
 done
 python3 - "${OBK_HOME_GOLDEN:-check}" "$OUT" $VARIANTS <<'PY' || fail=1
