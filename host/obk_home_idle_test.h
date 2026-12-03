@@ -277,7 +277,7 @@ static void tline_blend(const tline_t *l, lv_area_t *ink)
     int width = 0, chars = 0;
     for (const char *p = l->s; *p; p++) {
         lv_font_glyph_dsc_t g;
-        if (lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+        if (lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], l->tab > 0 ? 0 : (unsigned char)p[1])) {
             int shift;
             width += tadv(l->tab, (unsigned char)p[0], &g, &shift);
             chars++;
@@ -292,7 +292,7 @@ static void tline_blend(const tline_t *l, lv_area_t *ink)
                           (l->rgb & 0xFF) * 31.0 / 255.0 };
     for (const char *p = l->s; *p; p++) {
         lv_font_glyph_dsc_t g;
-        if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+        if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], l->tab > 0 ? 0 : (unsigned char)p[1])) {
             continue;
         }
         int shift;

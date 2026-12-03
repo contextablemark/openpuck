@@ -131,7 +131,7 @@ typedef struct {
     const lv_font_t *f;
     const char *s;
     int space;
-    int tab; /* digits each in a cell this wide, centred in it (0: as the font spaces them) */
+    int tab; /* digits each in a cell this wide, centred in it, and no kerning (0: as the font spaces them) */
     int pen_x, top; /* where its first glyph's pen starts, and its line box's top */
     uint16_t col[3]; /* RGB565 channel units, Q8 */
     uint8_t opa;
@@ -230,7 +230,7 @@ static int text_width_tab(const lv_font_t *f, const char *s, int space, int tab)
     int w = 0, n = 0;
     for (const char *p = s; *p; p++) {
         lv_font_glyph_dsc_t g;
-        if (lv_font_get_glyph_dsc(f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+        if (lv_font_get_glyph_dsc(f, &g, (unsigned char)p[0], tab > 0 ? 0 : (unsigned char)p[1])) {
             int shift;
             w += advance(tab, (unsigned char)p[0], &g, &shift);
             n++;
@@ -397,7 +397,7 @@ static bool cover(const line_t *ls, int n, box_t *b)
         int x = l->pen_x;
         for (const char *p = l->s; *p; p++) {
             lv_font_glyph_dsc_t g;
-            if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+            if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], l->tab > 0 ? 0 : (unsigned char)p[1])) {
                 continue;
             }
             int shift;
@@ -431,7 +431,7 @@ static uint32_t draw_line(uint16_t *px, int32_t stride, const line_t *l, const b
     int x = l->pen_x;
     for (const char *p = l->s; *p; p++) {
         lv_font_glyph_dsc_t g;
-        if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+        if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], l->tab > 0 ? 0 : (unsigned char)p[1])) {
             continue;
         }
         int shift;

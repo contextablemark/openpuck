@@ -78,7 +78,7 @@ static int tw_tab(const lv_font_t *f, const char *s, int space, int tab)
     int width = 0, n = 0;
     for (const char *p = s; *p; p++) {
         lv_font_glyph_dsc_t g;
-        if (lv_font_get_glyph_dsc(f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+        if (lv_font_get_glyph_dsc(f, &g, (unsigned char)p[0], tab > 0 ? 0 : (unsigned char)p[1])) {
             int shift;
             width += tadv(tab, (unsigned char)p[0], &g, &shift);
             n++;
@@ -349,6 +349,29 @@ static void sw_layer_tests(lv_obj_t *canvas)
         sw_layer(canvas, &w, NULL, 0, 0, -1);
     }
 
+    /* Nor do the centiseconds move: the '.' is not kerned against the digit
+     * after it, so every first centisecond digit leaves the last where it was. */
+    {
+        int x2_first = -1, same = 1;
+        static char sm[10][4];
+        for (int d = 0; d < 10; d++) {
+            snprintf(sm[d], sizeof sm[d], ".%d1", d);
+            sw_want_t m = { "12:31", sm[d], "RUNNING", NULL, true, -1, TINT_FUCHSIA };
+            sw_layer(canvas, &m, NULL, 0, 0, -1);
+            lv_area_t b;
+            obk_home_idle_text_box(&b);
+            if (x2_first < 0) {
+                x2_first = b.x2;
+            }
+            same = same && b.x2 == x2_first;
+            if (d == 2) {
+                sw_right(canvas, &m, 0, 0, "12:31.21");
+            }
+        }
+        check(same, "counting: the centiseconds hold still (no kerning)", same, 1);
+        sw_layer(canvas, &w, NULL, 0, 0, -1);
+    }
+
     /* A press on the right: only the buttons' box; and its release. */
     lv_area_t bbox;
     obk_home_idle_buttons_box(&bbox);
@@ -565,6 +588,35 @@ static void sw_frame_tests(lv_obj_t *canvas)
     const double t_run = f->t;
     f = sframe(dt, TINT_FUCHSIA);
     check(f->t > t_run + 0.05, "running: the rings move", f->t - t_run, dt);
+
+    /* Wherever the second falls between frames (a press is not on the frame
+     * grid), every beat is as strong: at 100 ms frames and at the 200 ms the
+     * puck draws at asleep on battery. */
+    {
+        const sw_t keep = s_sw;
+        static const double DTS[2] = { 0.1, 0.2 };
+        static const uint32_t OFFS[4] = { 0, 5, 45, 95 };
+        for (int d = 0; d < 2; d++) {
+            double lo = 2, hi = -1;
+            for (int o = 0; o < 4; o++) {
+                s_sw = (sw_t){ .state = SW_RUNNING, .since_ms = now_ms() - OFFS[o] };
+                uint32_t prev_s = sw_elapsed(&s_sw, now_ms()) / 1000;
+                for (int i = 0; i < (int)(4.0 / DTS[d] + 0.5); i++) {
+                    f = sframe(DTS[d], TINT_FUCHSIA);
+                    const uint32_t s_now_s = sw_elapsed(&s_sw, now_ms()) / 1000;
+                    if (s_now_s != prev_s && s_now_s >= 2) {
+                        lo = f->e_ring < lo ? f->e_ring : lo;
+                        hi = f->e_ring > hi ? f->e_ring : hi;
+                    }
+                    prev_s = s_now_s;
+                }
+            }
+            char what[96];
+            snprintf(what, sizeof what, "  every beat as strong, any phase (%d ms frames)", (int)(DTS[d] * 1000));
+            check(hi - lo < 0.02 && lo > 0.85, what, lo, hi);
+        }
+        s_sw = keep;
+    }
 
     /* Paused: still within a second, and dim. */
     sw_toggle(&s_sw, now_ms());

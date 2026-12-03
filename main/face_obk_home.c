@@ -83,9 +83,10 @@
  * calls obk_home_sw_frame() in place of the stock painter, and this draws the
  * same rings with the stopwatch's centre and buttons (obk_home_idle.c's text
  * layer). Running, the rings turn at a session's speed, at full brightness,
- * and the rings' energy beats each second: 0.3 + 0.7 e^(-p / SW_BEAT_TAU_S),
- * p the second's elapsed fraction, eased at the attack rate both ways so a
- * beat settles in about 0.25 s. Paused or ready, the turning and the dim ease
+ * and the rings' energy beats each second: 0.3 + 0.7 e^(-a / SW_BEAT_TAU_S),
+ * a the wall time since the frame on which the second turned over (so every
+ * beat is as strong wherever it falls between frames), eased at the attack
+ * rate both ways so a beat settles in about 0.25 s. Paused or ready, the turning and the dim ease
  * (SW_EASE_HZ) to a stop at the idle clock's dim, and the face's clock is
  * held as the rings stop, so a stopwatch left paused for hours hands the face
  * back where it was. No voice drives it, and of the status row only the idle
@@ -220,6 +221,8 @@ static bool s_sw_enter;      /* its next frame starts afresh (ui.c's owner hook)
 static float s_sw_run;       /* the rings' motion: 0 at rest, 1 running */
 static float s_sw_dim;       /* the dim it last drew at */
 static bool s_idle_after_sw; /* the idle clock took over from it: its rings ease from s_sw_dim */
+static uint32_t s_sw_beat_s = UINT32_MAX; /* the stopwatch's second last beaten (UINT32_MAX: none) */
+static float s_sw_beat_age;               /* wall seconds since that beat */
 static float s_idle_dim;     /* the dim the idle clock last drew at */
 #endif
 
@@ -769,6 +772,9 @@ bool obk_home_sw_frame(const ui_clock_state_t *st, const sw_t *sw, int pressed)
         s_idle_after_sw = false;
         s_sw = true;
         s_sw_enter = false;
+        /* Already running: the next beat is the next whole second's. */
+        s_sw_beat_s = sw_elapsed(sw, st->now_ms) / 1000u;
+        s_sw_beat_age = 1.0f;
     }
 
     /* The face's clock, carried on, but only as far as the rings are moving:
@@ -795,9 +801,22 @@ bool obk_home_sw_frame(const ui_clock_state_t *st, const sw_t *sw, int pressed)
 
     /* The beat, on the stopwatch's own seconds; the rings take it at the
      * face's attack rate both ways, so it settles in about a quarter second. */
+    /* Struck on the frame the second turns over and decaying from there in
+     * wall time, so every beat is as strong wherever the second falls
+     * between frames (its decay is shorter than a frame). */
     const uint32_t ms = sw_elapsed(sw, st->now_ms);
-    const float p = (float)(ms % 1000u) * 1e-3f;
-    const float want = running ? ENERGY_READY + (1.0f - ENERGY_READY) * expf(-p / SW_BEAT_TAU_S) : 0.0f;
+    float want = 0.0f;
+    if (running) {
+        if (ms / 1000u != s_sw_beat_s) {
+            s_sw_beat_s = ms / 1000u;
+            s_sw_beat_age = 0.0f;
+        } else {
+            s_sw_beat_age += wall_dt;
+        }
+        want = ENERGY_READY + (1.0f - ENERGY_READY) * expf(-s_sw_beat_age / SW_BEAT_TAU_S);
+    } else {
+        s_sw_beat_s = UINT32_MAX;
+    }
     s_e_ring = ease(s_e_ring, want, (float)CONFIG_OPENBOT_HOME_ATTACK_HZ, wall_dt);
     s_e_glow = ease(s_e_glow, want, EASE_HZ, wall_dt);
     obk_home_rot_advance(s_rot, s_e_glow, dt);
