@@ -1,0 +1,461 @@
+I (316) esp_image: segment 3: paddr=001c54b0 vaddr=3fca544c size=063d0h ( 25552) load
+I (321) esp_image: segment 4: paddr=001cb888 vaddr=40378000 size=1cc30h (117808) load
+I (344) esp_image: segment 5: paddr=001e84c0 vaddr=50000000 size=00020h (    32) load
+I (345) esp_image: segment 6: paddr=001e84e8 vaddr=600fe000 size=00030h (    48) load
+I (357) boot: Loaded app from partition at offset 0x10000
+I (357) boot: Disabling RNG early entropy source...
+I (359) octal_psram: vendor id    : 0x0d (AP)
+I (359) octal_psram: dev id       : 0x02 (generation 3)
+I (359) octal_psram: density      : 0x03 (64 Mbit)
+I (359) octal_psram: good-die     : 0x01 (Pass)
+I (359) octal_psram: Latency      : 0x01 (Fixed)
+I (360) octal_psram: VCC          : 0x01 (3V)
+I (360) octal_psram: SRF          : 0x01 (Fast Refresh)
+I (361) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+I (361) octal_psram: BurstLen     : 0x01 (32 Byte)
+I (362) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+I (362) octal_psram: DriveStrength: 0x00 (1/1)
+I (363) MSPI Timing: Enter psram timing tuning
+I (364) esp_psram: Found 8MB PSRAM device
+I (364) esp_psram: Speed: 80MHz
+I (391) mmu_psram: Read only data copied and mapped to SPIRAM
+I (482) mmu_psram: Instructions copied and mapped to SPIRAM
+I (483) cpu_start: Multicore app
+I (706) esp_psram: SPI SRAM memory test OK
+I (714) cpu_start: GPIO 44 and 43 are used as console UART I/O pins
+I (715) cpu_start: Pro cpu start user code
+I (715) cpu_start: cpu freq: 240000000 Hz
+I (715) app_init: Application information:
+I (715) app_init: Project name:     deepgram_agent
+I (715) app_init: App version:      acaead7
+I (716) app_init: Compile time:     Nov 29 2026 11:41:51
+I (716) app_init: ELF file SHA256:  276a631e7...
+I (717) app_init: ESP-IDF:          v5.5.5
+I (717) efuse_init: Min chip rev:     v0.0
+I (718) efuse_init: Max chip rev:     v0.99 
+I (718) efuse_init: Chip rev:         v0.2
+I (719) heap_init: Initializing. RAM available for dynamic allocation:
+I (719) heap_init: At 3FCB1B78 len 00037B98 (222 KiB): RAM
+I (720) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+I (721) heap_init: At 600FE030 len 00001FB8 (7 KiB): RTCRAM
+I (721) esp_psram: Adding pool of 6400K of PSRAM memory to heap allocator
+I (722) esp_psram: Adding pool of 1K of PSRAM memory gap generated due to end address alignment of drom to the heap allocator
+I (723) spi_flash: detected chip: gd
+I (724) spi_flash: flash io: qio
+I (724) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (725) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (725) esp_core_dump_uart: Init core dump to UART
+I (728) main_task: Started on CPU0
+I (728) esp_psram: Reserving pool of 4K of internal memory for DMA/internal allocations
+I (729) main_task: Calling app_main()
+W (729) heap_probe: floor 0.01 s: dma largest=204800 free=224555 | int largest=204800 free=232295 blocks=5
+I (730) heap_probe: armed: failure hook + 50 ms sampler | int free=232075 largest=204800 | dma free=224335 largest=204800
+I (731) pm: Frequency switching config: CPU_MAX: 240, APB_MAX: 80, APB_MIN: 80, Light sleep: ENABLED
+I (732) main: power management: 80-240 MHz, light sleep allowed, on
+I (739) main: nvs: 129/756 entries used, 627 free, 3 namespaces
+I (740) button: IoT Button Version: 4.2.0
+I (740) boot_btn: BOOT button ready (click: start/stop, double: noise reduction, hold 3 s: forget wi-fi)
+I (740) voices: no saved voice (ESP_ERR_NVS_NOT_FOUND), using default flux-kit-en
+I (741) agent_name: no saved name (ESP_ERR_NVS_NOT_FOUND), using default Grammer
+I (742) alarms: 0 saved
+W (742) i2c.master: Please check pull-up resistances whether be connected properly. Otherwise unexpected behavior would happen. For more detailed information, please read docs
+I (752) ES8311: Work in Slave mode
+I (760) ES7210: Work in Slave mode
+I (768) ES7210: Enable ES7210_INPUT_MIC1
+I (772) ES7210: Enable ES7210_INPUT_MIC2
+I (775) ES7210: Enable ES7210_INPUT_MIC3
+I (778) ES7210: Enable ES7210_INPUT_MIC4
+I (782) ES7210: Enable TDM mode
+I (787) audio_codecs: codecs up with ES7210 in 4-channel TDM (mic_selected=0x0f)
+I (791) I2S_IF: Paired data: 0x3fceed38, current mode: playback, paired in_enable: 0, paired out_enable: 0
+I (792) I2S_IF: STD: TX, data_bit: 32, slot_bit: 32, ws_width: 32, slot_mode: STEREO, slot_mask: 0x3
+I (793) I2S_IF: STD: TX, sample_rate_hz: 16000, mclk_multiple: 256, clk_src: 6
+I (813) Adev_Codec: Open codec device OK
+I (813) I2S_IF: Current mode(record) and peer mode have same sample_rate 16000, channel 2, bits_per_sample 32
+I (814) I2S_IF: STD: RX, data_bit: 32, slot_bit: 32, ws_width: 32, slot_mode: STEREO, slot_mask: 0x3
+I (815) I2S_IF: STD: RX, sample_rate_hz: 16000, mclk_multiple: 256, clk_src: 6
+I (816) ES7210: Bits 16
+I (825) ES7210: Enable ES7210_INPUT_MIC1
+I (829) ES7210: Enable ES7210_INPUT_MIC2
+W (830) heap_probe: floor 0.11 s: dma largest=188416 free=197323 | int largest=188416 free=205063 blocks=6
+I (832) ES7210: Enable ES7210_INPUT_MIC3
+I (835) ES7210: Enable ES7210_INPUT_MIC4
+I (839) ES7210: Enable TDM mode
+I (846) ES7210: Unmuted
+I (846) Adev_Codec: Open codec device OK
+I (873) audio_io: AEC: FD_LOW_COST, chunk=512, 2 per capture block, nlp=0, gate=OFF (full duplex)
+WebRtcNs_Create: self=0x3c1df254 size:23632
+I (875) audio_io: NS: esp-sr ns_pro, frame=160, mode=2, 7104 B internal staging (frame does not divide the 1024-sample block)
+I (875) audio_io: NS: RUNNING at boot (BOOT double-click toggles)
+W (880) heap_probe: floor 0.16 s: dma largest=180224 free=185823 | int largest=180224 free=193563 blocks=10
+I (884) audio_io: codecs open: 16000 Hz, 32-bit, 2 ch | volume 70 (default) = -6 dB (range 20 dB, gain +0 dB), mic gain 18 dB
+I (885) battery: AXP2101 at 0x34, sampling every 5000 ms
+I (886) pp: pp rom version: e7ae62f
+I (886) net80211: net80211 rom version: e7ae62f
+I (887) battery: EVT battery -> pct=98 mv=4208 chg=1 full=0 low=0 chgst=3 dir=1 vbus=1
+I (888) wifi:wifi driver task: 3fcc3fc4, prio:23, stack:6656, core=0
+I (891) wifi:wifi firmware version: b9f67df
+I (891) wifi:wifi certification version: v7.0
+I (892) wifi:config NVS flash: enabled
+I (892) wifi:config nano formatting: disabled
+I (892) wifi:Init data frame dynamic rx buffer num: 48
+I (893) wifi:Init static rx mgmt buffer num: 5
+I (893) wifi:Init management short buffer num: 32
+I (893) wifi:Init dynamic tx buffer num: 48
+I (894) wifi:Init static tx FG buffer num: 2
+I (894) wifi:Init static rx buffer size: 1600
+I (895) wifi:Init static rx buffer num: 16
+I (895) wifi:Init dynamic rx buffer num: 48
+I (896) wifi_init: rx ba win: 6
+I (896) wifi_init: accept mbox: 6
+I (896) wifi_init: tcpip mbox: 32
+I (897) wifi_init: udp mbox: 6
+I (897) wifi_init: tcp mbox: 32
+I (897) wifi_init: tcp tx win: 23040
+I (898) wifi_init: tcp rx win: 32768
+I (898) wifi_init: tcp mss: 1440
+I (898) wifi_init: WiFi IRAM OP enabled
+I (899) wifi_init: WiFi RX IRAM OP enabled
+I (900) clock: zone UTC (UTC0)
+I (900) wifi_creds: using menuconfig seed "example-ssid" (nothing saved yet)
+I (901) wifi:Set ps type: 0, coexist: 0
+
+I (901) phy_init: phy_version 712,87e8c20e,Apr 13 2026,18:51:10
+I (930) wifi:mode : sta (xx:xx:xx:xx:xx:xx)
+I (931) wifi:enable tsf
+I (932) wifi: connecting to "example-ssid"
+I (933) esp_lvgl:adapter: LVGL adapter initialized successfully
+I (933) ESP32-S3-Touch-AMOLED-1.75C: Initialize SPI bus
+I (933) co5300: version: 2.1.0
+I (934) co5300_spi: LCD panel create success, version: 2.1.0
+W (932) heap_probe: floor 0.21 s: dma largest=110592 free=118335 | int largest=110592 free=126075 blocks=5
+W (985) heap_probe: floor 0.26 s: dma largest=106496 free=113847 | int largest=106496 free=121587 blocks=3
+W (1094) co5300_spi: The 3Ah command has been used and will be overwritten by external initialization sequence
+W (2335) heap_probe: floor 1.61 s: dma largest=86016 free=91695 | int largest=86016 free=99435 blocks=4
+I (2371) CST9217: Checkcode: 0x204ECACA
+I (2373) CST9217: Resolution X: 466, Y: 466
+I (2375) CST9217: Chip Type: 0x9217, ProjectID: 0x5734
+W (2375) esp_lvgl:touch: LV_USE_GESTURE_RECOGNITION is disabled; only single-point pointer events are available
+I (2376) esp_lvgl:touch: Touch input device registered successfully (IRQ mode: enabled)
+I (2377) esp_lvgl:adapter: LVGL task started successfully
+W (2385) heap_probe: floor 1.66 s: dma largest=77824 free=81943 | int largest=77824 free=89683 blocks=3
+I (2412) ui: canvas 434312 B PSRAM, render buffer 14912 B internal
+I (2443) orb_raster: raster 466x466, stride 466 px
+I (2452) ui: EVT face none->orb
+I (2452) audio_io: capture started: 1024 frame chunks (64 ms)
+W (2453) heap_probe: floor 1.73 s: dma largest=65536 free=71227 | int largest=65536 free=78967 blocks=4
+I (2456) audio_io: microphone parked
+I (2509) ui: EVT beh IDLE->CONNECTING after=0.00s
+I (2509) face_orb: EVT mode shell->web
+I (2528) panel: shape masks 73784 + 33856 B PSRAM in 74 ms
+I (3337) wifi:new:<11,0>, old:<1,0>, ap:<255,255>, sta:<11,0>, prof:1, snd_ch_cfg:0x0
+I (3338) wifi:state: init -> auth (0xb0)
+I (3797) wifi:state: auth -> assoc (0x0)
+I (3820) wifi:Association refused temporarily time 90, comeback time 190 (TUs)
+I (4015) wifi:state: assoc -> auth (0xb0)
+I (4471) wifi:state: auth -> assoc (0x0)
+I (4526) wifi:state: assoc -> run (0x10)
+I (4575) wifi:connected with example-ssid, aid = 3, channel 11, BW20, bssid = xx:xx:xx:xx:xx:xx
+I (4576) wifi:security: WPA3-SAE H2E, phy: bgn, rssi: -38, cipher(pairwise:0x3, group:0x3), pmf:1
+I (4577) wifi:pm start, type: 0
+
+I (4577) wifi:dp: 1, bi: 102400, li: 3, scale listen interval from 307200 us to 307200 us
+I (4578) wifi:set rx beacon pti, rx_bcn_pti: 0, bcn_timeout: 25000, mt_pti: 0, mt_time: 10000
+I (4656) wifi:dp: 2, bi: 102400, li: 4, scale listen interval from 307200 us to 409600 us
+I (4657) wifi:AP's beacon interval = 102400 us, DTIM period = 2
+I (5101) wifi:<ba-add>idx:0 (ifx:0, xx:xx:xx:xx:xx:xx), tid:0, ssn:0, winSize:64
+I (6138) esp_netif_handlers: sta ip: 192.168.4.42, mask: 255.255.252.0, gw: 192.168.4.1
+I (6138) wifi: got ip 192.168.4.42
+I (6141) history_store: loaded slot 4 seq 13: 1400 bytes
+I (6141) dg_agent: resumed 22 turns, 1266 bytes
+I (6141) api_key: using the menuconfig seed (nothing saved yet)
+I (6142) session_ctl: starting session
+I (6142) wifi:Set ps type: 0, coexist: 0
+
+I (6143) dg_agent: connecting to wss://agent.deepgram.com/v1/agent/converse
+I (6144) websocket_client: Started
+I (6144) session_ctl: running | internal=46703 B (largest 34816 B)
+I (6145) session_ctl: control task stack high water mark: 2832 B
+I (6160) I2S_IF: Current mode(record) and peer mode have same sample_rate 16000, channel 2, bits_per_sample 32
+I (6160) I2S_IF: STD: RX, data_bit: 32, slot_bit: 32, ws_width: 32, slot_mode: STEREO, slot_mask: 0x3
+I (6161) I2S_IF: STD: RX, sample_rate_hz: 16000, mclk_multiple: 256, clk_src: 6
+I (6162) ES7210: Bits 16
+W (6168) heap_probe: floor 5.45 s: dma largest=34816 free=39471 | int largest=34816 free=47211 blocks=4
+I (6170) ES7210: Enable ES7210_INPUT_MIC1
+I (6173) ES7210: Enable ES7210_INPUT_MIC2
+I (6175) ES7210: Enable ES7210_INPUT_MIC3
+I (6178) ES7210: Enable ES7210_INPUT_MIC4
+I (6182) ES7210: Enable TDM mode
+I (6188) ES7210: Unmuted
+I (6188) Adev_Codec: Open codec device OK
+I (6189) audio_io: microphone resumed
+W (6268) heap_probe: floor 5.55 s: dma largest=25600 free=37043 | int largest=25600 free=44783 blocks=9
+I (6276) audio_io: mic peak L=32767 R=32767 out=20894 ref=27706 dead=28222 ns=0
+I (6396) esp-x509-crt-bundle: Certificate validated
+I (6716) dg_agent: socket open
+I (6716) main: agent session connected
+I (6718) prompt: system prompt: 10105 bytes from 9 blocks (14174 allocated)
+I (6721) dg_agent: replaying 6 of 22 turns (send budget)
+W (6729) heap_probe: floor 6.01 s: dma largest=13824 free=17927 | int largest=13824 free=25667 blocks=4
+E heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c from heap_caps_malloc | int free=9743 largest=7680 | dma free=2003 largest=1472
+W (6779) heap_probe: floor 6.06 s: dma largest=3584 free=4175 | int largest=7680 free=11915 blocks=4
+E heap_probe: ALLOC FAILED: 1630 bytes caps=0x0000080c from heap_caps_malloc | int free=8635 largest=5632 | dma free=2691 largest=1408
+I (6790) dg_agent: sent Settings (18894 bytes)
+I (6793) dg_agent: Welcome, request_id=01a228da-9314-7045-ae75-06b5a186d7e3
+I (6830) ui: EVT beh CONNECTING->BUFFERING after=4.32s
+I (6831) face_orb: EVT mode web->braid
+I (6897) dg_agent: SettingsApplied -- session #1 is live
+I (6898) main: agent session ready
+I (7150) clock: SNTP started (pool.ntp.org)
+I (7150) main: TLM up=6.4 face=orb* beh=BUFFERING src=mic sess=ready frames=63 fps=13.7 draw=29.5/68.6 amp=0.038/0.483 low=0.03/0.43 mid=0.03/0.36 high=0.03/0.39 pk=0.483/0.000 turns=0 mic=30720 rx=0 played=0 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5294423 int=41271 intmax=17408 dma=33531 dmamax=17408 lowint=11915 lowdma=3584 ifree=41271 iblocks=5 ialloc=560 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=0 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (7355) main: TLM up=6.6 face=orb beh=BUFFERING src=mic sess=ready frames=4 fps=14.1 draw=27.8/37.7 amp=0.190/0.253 low=0.17/0.22 mid=0.12/0.16 high=0.14/0.18 pk=0.483/0.000 turns=0 mic=36864 rx=0 played=0 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5293431 int=40279 intmax=17408 dma=32539 dmamax=17408 lowint=11915 lowdma=3584 ifree=40203 iblocks=7 ialloc=579 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=0 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (7376) ui: EVT beh BUFFERING->INITIALIZING after=0.55s
+I (7376) face_orb: EVT mode braid->shell
+I (8360) main: TLM up=7.6 face=orb beh=INITIALIZING src=mic sess=ready frames=13 fps=13.1 draw=30.6/49.1 amp=0.253/0.253 low=0.22/0.22 mid=0.16/0.16 high=0.18/0.18 pk=0.483/0.000 turns=0 mic=67584 rx=0 played=0 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5298355 int=45203 intmax=17408 dma=37463 dmamax=17408 lowint=11915 lowdma=3584 ifree=45203 iblocks=10 ialloc=571 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=0 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (9257) audio_io: mic peak L=13 R=11 out=9 ref=2 dead=2 ns=1
+I (9365) main: TLM up=8.6 face=orb beh=INITIALIZING src=mic sess=ready frames=14 fps=14.3 draw=22.8/38.2 amp=0.271/0.253 low=0.24/0.22 mid=0.17/0.16 high=0.19/0.18 pk=0.483/0.000 turns=0 mic=100352 rx=0 played=0 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5295951 int=42799 intmax=17408 dma=35895 dmamax=17408 lowint=11915 lowdma=3584 ifree=42799 iblocks=9 ialloc=574 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=0 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (9873) dg_agent: user started speaking
+I (10370) clock: EVT clock sntp 2026-11-29 19:49:06 local
+I (10371) main: TLM up=9.6 face=orb beh=INITIALIZING src=mic sess=ready frames=14 fps=13.8 draw=25.1/40.0 amp=0.158/0.253 low=0.10/0.22 mid=0.10/0.16 high=0.10/0.18 pk=0.483/0.000 turns=0 mic=133120 rx=0 played=0 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5293659 int=40507 intmax=17408 dma=32767 dmamax=17408 lowint=11915 lowdma=3584 ifree=40507 iblocks=7 ialloc=577 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (10887) battery: charge target REG64=03 -> 4.2V
+I (10888) battery: rails REG80=0f REG90=ff REG91=01 dcdc=12 28 46 64 00 ldo=1c 1c 19 0d 07 17 0e 00 00 adc=03
+I (10930) ui: EVT beh INITIALIZING->LISTENING after=3.55s
+I (11379) main: TLM up=10.7 face=orb beh=LISTENING src=mic sess=ready frames=15 fps=14.6 draw=20.5/38.1 amp=0.093/0.142 low=0.01/0.03 mid=0.02/0.06 high=0.02/0.06 pk=0.483/0.000 turns=0 mic=165888 rx=0 played=0 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5293659 int=40507 intmax=17408 dma=32767 dmamax=17408 lowint=11915 lowdma=3584 ifree=40507 iblocks=7 ialloc=577 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (11912) dg_agent: user: What's the tallest mountain in Africa?
+I (11916) dg_agent: unhandled message type EndOfTurn
+I (12272) audio_io: mic peak L=14 R=14 out=15 ref=2 dead=2 ns=3
+I (12345) dg_agent: assistant: Mount Kilimanjaro is the tallest mountain in Africa.
+I (12351) ui: EVT beh LISTENING->SPEAKING after=1.42s
+I (12383) main: TLM up=11.7 face=orb beh=SPEAKING src=agent sess=ready frames=17 fps=16.6 draw=21.0/36.4 amp=0.051/0.054 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.018 turns=2 mic=196608 rx=2304 played=2304 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5294923 int=41771 intmax=17408 dma=34031 dmamax=17408 lowint=11915 lowdma=3584 ifree=41771 iblocks=9 ialloc=577 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (13388) main: TLM up=12.7 face=orb beh=SPEAKING src=agent sess=ready frames=16 fps=16.0 draw=23.7/37.6 amp=0.451/0.669 low=0.37/0.58 mid=0.33/0.50 high=0.28/0.45 pk=0.483/0.669 turns=2 mic=196608 rx=45824 played=45824 drop=0 updrop=0 txdrop=0 vadsup=0 rxovf=105 heap=5298355 int=45203 intmax=17408 dma=37463 dmamax=17408 lowint=11915 lowdma=3584 ifree=45203 iblocks=10 ialloc=571 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (13797) audio_io: AEC converged (16 blocks of reference audio)
+I (13865) history_store: saved slot 5 seq 14: 1504 bytes
+I (13939) audio_io: mic peak L=848 R=670 out=10 ref=1359 dead=2 ns=1 (agent speaking)
+I (14393) main: TLM up=13.7 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.9 draw=26.7/43.2 amp=0.494/0.577 low=0.43/0.52 mid=0.40/0.46 high=0.26/0.33 pk=0.483/0.669 turns=2 mic=196608 rx=89344 played=89344 drop=0 updrop=0 txdrop=0 vadsup=10 rxovf=105 heap=5298355 int=45203 intmax=17408 dma=37463 dmamax=17408 lowint=11915 lowdma=3584 ifree=45203 iblocks=10 ialloc=571 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (14448) audio_io: mic peak L=290 R=224 out=15 ref=1553 dead=2 ns=0 (agent speaking)
+I (14961) audio_io: mic peak L=887 R=673 out=5 ref=1411 dead=2 ns=1 (agent speaking)
+I (15106) dg_agent: agent finished speaking
+I (15106) main: turn complete, 120320 audio bytes received
+I (15398) main: TLM up=14.7 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.8 draw=29.6/50.8 amp=0.553/0.653 low=0.50/0.59 mid=0.44/0.52 high=0.27/0.32 pk=0.483/0.669 turns=2 mic=196608 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=25 rxovf=105 heap=5298355 int=45203 intmax=17408 dma=37463 dmamax=17408 lowint=11915 lowdma=3584 ifree=45203 iblocks=10 ialloc=571 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (15469) audio_io: mic peak L=1869 R=1390 out=6 ref=1453 dead=2 ns=0 (agent speaking)
+I (15979) audio_io: mic peak L=907 R=700 out=8 ref=1269 dead=2 ns=1 (agent speaking)
+I (16332) ui: EVT beh SPEAKING->LISTENING after=3.98s
+I (16403) main: TLM up=15.7 face=orb beh=LISTENING src=mic sess=ready frames=15 fps=14.6 draw=27.5/41.7 amp=0.315/0.516 low=0.28/0.47 mid=0.24/0.40 high=0.16/0.34 pk=0.483/0.669 turns=2 mic=198656 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5296631 int=43479 intmax=17408 dma=35739 dmamax=17408 lowint=11915 lowdma=3584 ifree=43479 iblocks=9 ialloc=577 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (17408) main: TLM up=16.7 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=16.4 draw=20.4/37.2 amp=0.000/0.000 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.669 turns=2 mic=231424 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5293511 int=40359 intmax=17408 dma=32619 dmamax=17408 lowint=11915 lowdma=3584 ifree=40359 iblocks=8 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (18414) main: TLM up=17.7 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=16.8 draw=23.2/36.8 amp=0.000/0.000 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.669 turns=2 mic=264192 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5293331 int=40179 intmax=17408 dma=32439 dmamax=17408 lowint=11915 lowdma=3584 ifree=40179 iblocks=9 ialloc=586 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (18993) audio_io: mic peak L=13 R=14 out=9 ref=2 dead=2 ns=7
+I (19419) main: TLM up=18.7 face=orb beh=LISTENING src=mic sess=ready frames=18 fps=17.0 draw=19.5/35.2 amp=0.001/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.669 turns=2 mic=294912 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5298015 int=44863 intmax=17408 dma=37123 dmamax=17408 lowint=11915 lowdma=3584 ifree=44635 iblocks=13 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (20424) main: TLM up=19.7 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=17.3 draw=23.7/35.9 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.669 turns=2 mic=327680 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5293331 int=40179 intmax=17408 dma=32439 dmamax=17408 lowint=11915 lowdma=3584 ifree=40179 iblocks=9 ialloc=586 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (21429) main: TLM up=20.7 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=16.8 draw=19.0/35.8 amp=0.027/0.155 low=0.01/0.06 mid=0.01/0.13 high=0.01/0.13 pk=0.483/0.669 turns=2 mic=360448 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5293331 int=40179 intmax=17408 dma=32439 dmamax=17408 lowint=11915 lowdma=3584 ifree=40179 iblocks=9 ialloc=586 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (21636) dg_agent: user started speaking
+I (21992) audio_io: mic peak L=698 R=617 out=693 ref=2 dead=2 ns=505
+I (22434) main: TLM up=21.7 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=16.4 draw=23.4/37.6 amp=0.116/0.136 low=0.01/0.03 mid=0.02/0.08 high=0.02/0.08 pk=0.483/0.669 turns=2 mic=391168 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5298015 int=44863 intmax=17408 dma=37123 dmamax=17408 lowint=11915 lowdma=3584 ifree=44863 iblocks=13 ialloc=580 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (23439) main: TLM up=22.7 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=16.2 draw=19.6/36.6 amp=0.089/0.141 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.669 turns=2 mic=423936 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5296451 int=43299 intmax=17408 dma=35559 dmamax=17408 lowint=11915 lowdma=3584 ifree=43299 iblocks=12 ialloc=582 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (23662) dg_agent: uplink task stack high water mark: 2196 B free of 4096 after 200 frames
+I (24444) main: TLM up=23.7 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=16.3 draw=21.5/36.1 amp=0.112/0.192 low=0.02/0.07 mid=0.05/0.18 high=0.05/0.17 pk=0.483/0.669 turns=2 mic=456704 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5294855 int=41703 intmax=17408 dma=33963 dmamax=17408 lowint=11915 lowdma=3584 ifree=41703 iblocks=10 ialloc=585 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (25006) audio_io: mic peak L=14 R=16 out=11 ref=2 dead=2 ns=1
+I (25449) main: TLM up=24.7 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=15.9 draw=15.0/15.5 amp=0.052/0.086 low=0.01/0.01 mid=0.01/0.04 high=0.01/0.03 pk=0.483/0.669 turns=2 mic=487424 rx=120320 played=120320 drop=0 updrop=0 txdrop=0 vadsup=40 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (25953) dg_agent: user: Tell me a short story about a lighthouse keeper in about five sentences.
+I (25953) dg_agent: unhandled message type EndOfTurn
+I (26357) dg_agent: assistant: He kept the lighthouse on a cliff where the wind never seemed to stop talking.
+I (26374) ui: EVT beh LISTENING->SPEAKING after=10.04s
+I (26417) audio_io: mic peak L=16 R=15 out=10 ref=10 dead=2 ns=1 (agent speaking)
+I (26454) main: TLM up=25.7 face=orb beh=SPEAKING src=agent sess=ready frames=17 fps=16.3 draw=24.5/37.0 amp=0.035/0.041 low=0.00/0.00 mid=0.01/0.01 high=0.01/0.01 pk=0.483/0.669 turns=4 mic=518144 rx=125184 played=125184 drop=0 updrop=0 txdrop=0 vadsup=41 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (26926) audio_io: mic peak L=11 R=11 out=7 ref=2 dead=3 ns=1 (agent speaking)
+I (27440) audio_io: mic peak L=1359 R=1330 out=10 ref=1435 dead=2 ns=1 (agent speaking)
+I (27459) main: TLM up=26.7 face=orb beh=SPEAKING src=agent sess=ready frames=15 fps=15.7 draw=19.0/46.1 amp=0.096/0.532 low=0.08/0.46 mid=0.07/0.45 high=0.05/0.30 pk=0.483/0.669 turns=4 mic=518144 rx=168704 played=168704 drop=0 updrop=0 txdrop=0 vadsup=57 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (27881) history_store: saved slot 6 seq 15: 1668 bytes
+I (27951) audio_io: mic peak L=736 R=565 out=11 ref=1665 dead=3 ns=2 (agent speaking)
+I (28459) audio_io: mic peak L=514 R=324 out=13 ref=203 dead=2 ns=69 (agent speaking)
+I (28466) main: TLM up=27.7 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.6 draw=28.7/42.3 amp=0.511/0.622 low=0.40/0.52 mid=0.46/0.55 high=0.38/0.45 pk=0.483/0.669 turns=4 mic=526336 rx=212224 played=212224 drop=0 updrop=0 txdrop=0 vadsup=69 rxovf=105 heap=5293295 int=40143 intmax=17408 dma=32403 dmamax=17408 lowint=11915 lowdma=3584 ifree=40143 iblocks=8 ialloc=587 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (28969) audio_io: mic peak L=3595 R=2794 out=80 ref=1885 dead=2 ns=4 (agent speaking)
+I (29473) main: TLM up=28.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.9 draw=29.0/44.4 amp=0.387/0.621 low=0.33/0.57 mid=0.30/0.53 high=0.20/0.36 pk=0.483/0.669 turns=4 mic=555008 rx=253184 played=253184 drop=0 updrop=0 txdrop=0 vadsup=70 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (29493) audio_io: mic peak L=59 R=47 out=3 ref=18 dead=2 ns=0 (agent speaking)
+I (30004) audio_io: mic peak L=584 R=440 out=4 ref=1627 dead=3 ns=1 (agent speaking)
+I (30478) main: TLM up=29.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.2 draw=31.3/43.0 amp=0.504/0.605 low=0.45/0.56 mid=0.41/0.52 high=0.26/0.33 pk=0.483/0.669 turns=4 mic=555008 rx=286464 played=286464 drop=0 updrop=0 txdrop=0 vadsup=86 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (30515) audio_io: mic peak L=393 R=231 out=5 ref=395 dead=2 ns=39 (agent speaking)
+I (30785) dg_agent: assistant: Every night he wound the lamp, checked the glass, and watched the sea throw itself at the rocks below.
+I (31024) audio_io: mic peak L=2939 R=2604 out=10 ref=2205 dead=2 ns=1 (agent speaking)
+I (31483) main: TLM up=30.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.4 draw=30.6/46.6 amp=0.541/0.588 low=0.49/0.53 mid=0.43/0.48 high=0.27/0.33 pk=0.483/0.669 turns=5 mic=555008 rx=317184 played=317184 drop=0 updrop=0 txdrop=0 vadsup=102 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (31533) audio_io: mic peak L=239 R=179 out=2 ref=838 dead=2 ns=0 (agent speaking)
+I (32043) audio_io: mic peak L=12 R=14 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (32307) history_store: saved slot 7 seq 16: 1777 bytes
+I (32488) main: TLM up=31.8 face=orb beh=SPEAKING src=agent sess=ready frames=15 fps=14.3 draw=24.3/42.3 amp=0.085/0.309 low=0.08/0.30 mid=0.06/0.23 high=0.03/0.12 pk=0.483/0.669 turns=5 mic=555008 rx=350464 played=350464 drop=0 updrop=0 txdrop=0 vadsup=118 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-37 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (32555) audio_io: mic peak L=15 R=17 out=3 ref=2 dead=2 ns=1 (agent speaking)
+I (33064) audio_io: mic peak L=6624 R=5462 out=172 ref=2281 dead=2 ns=334 (agent speaking)
+I (33493) main: TLM up=32.8 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.7 draw=26.6/44.9 amp=0.421/0.599 low=0.34/0.51 mid=0.37/0.54 high=0.32/0.47 pk=0.483/0.669 turns=5 mic=577536 rx=381184 played=381184 drop=0 updrop=0 txdrop=0 vadsup=122 rxovf=105 heap=5297751 int=44599 intmax=17408 dma=36859 dmamax=17408 lowint=11915 lowdma=3584 ifree=44599 iblocks=12 ialloc=582 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (33589) audio_io: mic peak L=3862 R=3142 out=269 ref=1715 dead=2 ns=322 (agent speaking)
+I (34098) audio_io: mic peak L=136 R=108 out=3 ref=50 dead=2 ns=8 (agent speaking)
+I (34498) main: TLM up=33.8 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=14.2 draw=26.4/47.8 amp=0.395/0.547 low=0.32/0.46 mid=0.33/0.49 high=0.27/0.42 pk=0.483/0.669 turns=5 mic=610304 rx=414464 played=414464 drop=0 updrop=0 txdrop=0 vadsup=122 rxovf=105 heap=5293295 int=40143 intmax=17408 dma=32403 dmamax=17408 lowint=11915 lowdma=3584 ifree=40143 iblocks=8 ialloc=587 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (34608) audio_io: mic peak L=894 R=688 out=6 ref=569 dead=2 ns=69 (agent speaking)
+I (35120) audio_io: mic peak L=343 R=141 out=4 ref=93 dead=2 ns=7 (agent speaking)
+I (35504) main: TLM up=34.8 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=14.0 draw=23.6/42.4 amp=0.331/0.596 low=0.27/0.48 mid=0.27/0.54 high=0.23/0.44 pk=0.483/0.669 turns=5 mic=624640 rx=447744 played=447744 drop=0 updrop=0 txdrop=0 vadsup=131 rxovf=105 heap=5297679 int=44527 intmax=17408 dma=36787 dmamax=17408 lowint=11915 lowdma=3584 ifree=44527 iblocks=12 ialloc=583 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (35629) audio_io: mic peak L=430 R=336 out=4 ref=1755 dead=2 ns=0 (agent speaking)
+I (36139) audio_io: mic peak L=208 R=190 out=3 ref=1614 dead=2 ns=0 (agent speaking)
+I (36509) main: TLM up=35.8 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.5 draw=27.9/46.8 amp=0.522/0.614 low=0.45/0.54 mid=0.43/0.53 high=0.31/0.38 pk=0.483/0.669 turns=5 mic=624640 rx=478464 played=478464 drop=0 updrop=0 txdrop=0 vadsup=146 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (36648) audio_io: mic peak L=3137 R=2486 out=6 ref=2504 dead=2 ns=0 (agent speaking)
+I (36779) dg_agent: assistant: One foggy morning, he saw a single boat drifting too close to shore, so he flashed the beam until it found its way.
+I (37174) audio_io: mic peak L=419 R=339 out=4 ref=185 dead=2 ns=8 (agent speaking)
+I (37514) main: TLM up=36.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.6 draw=27.1/45.3 amp=0.488/0.537 low=0.43/0.46 mid=0.39/0.47 high=0.26/0.35 pk=0.483/0.669 turns=6 mic=624640 rx=511744 played=511744 drop=0 updrop=0 txdrop=0 vadsup=162 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (37685) audio_io: mic peak L=12 R=13 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (38194) audio_io: mic peak L=12 R=14 out=4 ref=2 dead=3 ns=1 (agent speaking)
+I (38310) history_store: saved slot 0 seq 17: 1899 bytes
+I (38519) main: TLM up=37.8 face=orb beh=SPEAKING src=agent sess=ready frames=15 fps=15.3 draw=31.4/42.1 amp=0.066/0.232 low=0.06/0.22 mid=0.04/0.16 high=0.02/0.09 pk=0.483/0.669 turns=6 mic=624640 rx=542464 played=542464 drop=0 updrop=0 txdrop=0 vadsup=178 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (38704) audio_io: mic peak L=11 R=11 out=5 ref=2 dead=2 ns=3 (agent speaking)
+I (39214) audio_io: mic peak L=4127 R=3165 out=67 ref=2101 dead=2 ns=6 (agent speaking)
+I (39524) main: TLM up=38.8 face=orb beh=SPEAKING src=agent sess=ready frames=15 fps=15.0 draw=29.8/43.2 amp=0.224/0.583 low=0.18/0.51 mid=0.20/0.55 high=0.15/0.39 pk=0.483/0.669 turns=6 mic=632832 rx=575744 played=575744 drop=0 updrop=0 txdrop=0 vadsup=189 rxovf=105 heap=5296415 int=43263 intmax=17408 dma=35523 dmamax=17408 lowint=11915 lowdma=3584 ifree=43263 iblocks=11 ialloc=583 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (39723) audio_io: mic peak L=946 R=691 out=4 ref=1488 dead=2 ns=1 (agent speaking)
+I (40236) audio_io: mic peak L=481 R=325 out=3 ref=223 dead=3 ns=0 (agent speaking)
+I (40529) main: TLM up=39.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.8 draw=35.3/49.0 amp=0.563/0.676 low=0.51/0.60 mid=0.46/0.54 high=0.29/0.35 pk=0.483/0.676 turns=6 mic=659456 rx=606464 played=606464 drop=0 updrop=0 txdrop=0 vadsup=192 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (40744) audio_io: mic peak L=340 R=245 out=3 ref=1436 dead=2 ns=1 (agent speaking)
+I (41269) audio_io: mic peak L=1900 R=1442 out=3 ref=1936 dead=2 ns=0 (agent speaking)
+I (41534) main: TLM up=40.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.7 draw=27.5/43.3 amp=0.524/0.624 low=0.47/0.57 mid=0.42/0.52 high=0.27/0.38 pk=0.483/0.676 turns=6 mic=659456 rx=639744 played=639744 drop=0 updrop=0 txdrop=0 vadsup=208 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4206 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (41778) audio_io: mic peak L=1026 R=813 out=3 ref=373 dead=2 ns=1 (agent speaking)
+I (42289) audio_io: mic peak L=1202 R=907 out=3 ref=1808 dead=2 ns=3 (agent speaking)
+I (42546) main: TLM up=41.8 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.4 draw=28.8/46.4 amp=0.438/0.603 low=0.38/0.54 mid=0.34/0.49 high=0.27/0.43 pk=0.483/0.676 turns=6 mic=659456 rx=673024 played=670464 drop=0 updrop=0 txdrop=0 vadsup=224 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=41255 iblocks=9 ialloc=587 bat=98 mv=4206 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (42805) audio_io: mic peak L=41 R=31 out=3 ref=14 dead=2 ns=0 (agent speaking)
+I (43310) audio_io: mic peak L=3683 R=2856 out=3 ref=2578 dead=2 ns=0 (agent speaking)
+I (43551) main: TLM up=42.8 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.8 draw=29.2/43.3 amp=0.386/0.618 low=0.31/0.54 mid=0.32/0.57 high=0.27/0.47 pk=0.483/0.676 turns=6 mic=659456 rx=703744 played=703744 drop=0 updrop=0 txdrop=0 vadsup=239 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4206 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (43819) audio_io: mic peak L=238 R=187 out=3 ref=1406 dead=2 ns=0 (agent speaking)
+I (44262) dg_agent: assistant: By sunrise, the boat was safe, and the keeper was already back inside, warming his hands around a mug of tea.
+I (44329) audio_io: mic peak L=1182 R=903 out=4 ref=1786 dead=2 ns=0 (agent speaking)
+I (44556) main: TLM up=43.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.3 draw=31.4/46.7 amp=0.500/0.602 low=0.46/0.56 mid=0.36/0.45 high=0.21/0.30 pk=0.483/0.676 turns=7 mic=659456 rx=734464 played=734464 drop=0 updrop=0 txdrop=0 vadsup=255 rxovf=105 heap=5298147 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44631 iblocks=12 ialloc=582 bat=98 mv=4206 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (44853) audio_io: mic peak L=557 R=419 out=3 ref=1638 dead=2 ns=0 (agent speaking)
+I (45364) audio_io: mic peak L=12 R=11 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (45561) main: TLM up=44.8 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.9 draw=25.4/43.5 amp=0.277/0.502 low=0.25/0.46 mid=0.20/0.38 high=0.13/0.26 pk=0.483/0.676 turns=7 mic=659456 rx=767744 played=767744 drop=0 updrop=0 txdrop=0 vadsup=271 rxovf=105 heap=5297979 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4206 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (45787) history_store: saved slot 1 seq 18: 2015 bytes
+I (45874) audio_io: mic peak L=12 R=12 out=4 ref=2 dead=2 ns=1 (agent speaking)
+I (46384) audio_io: mic peak L=13 R=12 out=4 ref=2 dead=2 ns=2 (agent speaking)
+I (46566) main: TLM up=45.8 face=orb beh=SPEAKING src=agent sess=ready frames=15 fps=15.3 draw=25.8/42.0 amp=0.061/0.453 low=0.04/0.30 mid=0.06/0.45 high=0.04/0.39 pk=0.483/0.676 turns=7 mic=659456 rx=801024 played=801024 drop=0 updrop=0 txdrop=0 vadsup=286 rxovf=105 heap=5296419 int=43267 intmax=17408 dma=35527 dmamax=17408 lowint=11915 lowdma=3584 ifree=43267 iblocks=11 ialloc=583 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (46894) audio_io: mic peak L=8229 R=6464 out=392 ref=2539 dead=3 ns=29 (agent speaking)
+I (47403) audio_io: mic peak L=2659 R=2032 out=38 ref=2200 dead=2 ns=1 (agent speaking)
+I (47571) main: TLM up=46.8 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.9 draw=27.0/48.0 amp=0.502/0.570 low=0.40/0.48 mid=0.45/0.54 high=0.35/0.48 pk=0.483/0.676 turns=7 mic=688128 rx=831744 played=831744 drop=0 updrop=0 txdrop=0 vadsup=288 rxovf=105 heap=5294859 int=41707 intmax=17408 dma=33967 dmamax=17408 lowint=11915 lowdma=3584 ifree=41707 iblocks=10 ialloc=585 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (47916) audio_io: mic peak L=1931 R=1491 out=84 ref=1877 dead=2 ns=27 (agent speaking)
+I (48424) audio_io: mic peak L=32 R=23 out=3 ref=11 dead=2 ns=1 (agent speaking)
+I (48576) main: TLM up=47.9 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.5 draw=27.8/43.4 amp=0.324/0.640 low=0.27/0.60 mid=0.25/0.50 high=0.17/0.34 pk=0.483/0.676 turns=7 mic=702464 rx=865024 played=865024 drop=0 updrop=0 txdrop=0 vadsup=297 rxovf=105 heap=5297751 int=44599 intmax=17408 dma=36859 dmamax=17408 lowint=11915 lowdma=3584 ifree=44527 iblocks=12 ialloc=583 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (48949) audio_io: mic peak L=1095 R=873 out=3 ref=1833 dead=2 ns=0 (agent speaking)
+I (49458) audio_io: mic peak L=3861 R=3044 out=13 ref=2538 dead=2 ns=32 (agent speaking)
+I (49581) main: TLM up=48.9 face=orb beh=SPEAKING src=agent sess=ready frames=12 fps=12.7 draw=32.6/47.7 amp=0.620/0.672 low=0.55/0.61 mid=0.51/0.53 high=0.33/0.42 pk=0.483/0.676 turns=7 mic=714752 rx=895744 played=895744 drop=0 updrop=0 txdrop=0 vadsup=307 rxovf=105 heap=5298147 int=44827 intmax=17408 dma=37087 dmamax=17408 lowint=11915 lowdma=3584 ifree=44827 iblocks=12 ialloc=581 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (49969) audio_io: mic peak L=2432 R=1856 out=26 ref=1860 dead=2 ns=30 (agent speaking)
+I (50481) audio_io: mic peak L=492 R=379 out=3 ref=2317 dead=3 ns=0 (agent speaking)
+I (50592) main: TLM up=49.9 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=12.8 draw=31.7/49.4 amp=0.442/0.623 low=0.39/0.57 mid=0.35/0.51 high=0.22/0.41 pk=0.483/0.676 turns=7 mic=745472 rx=929024 played=929024 drop=0 updrop=0 txdrop=0 vadsup=307 rxovf=105 heap=5296387 int=43235 intmax=17408 dma=35495 dmamax=17408 lowint=11915 lowdma=3584 ifree=43235 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (50990) audio_io: mic peak L=4284 R=3542 out=595 ref=1891 dead=2 ns=1002 (agent speaking)
+I (51150) dg_agent: assistant: He never said much about it, but the light had become his way of looking after everyone who passed in the dark.
+I (51499) audio_io: mic peak L=3658 R=3008 out=53 ref=2166 dead=2 ns=3 (agent speaking)
+I (51597) main: TLM up=50.9 face=orb beh=SPEAKING src=agent sess=ready frames=12 fps=12.4 draw=29.5/44.4 amp=0.559/0.599 low=0.51/0.54 mid=0.45/0.50 high=0.34/0.42 pk=0.483/0.676 turns=8 mic=770048 rx=962304 played=962304 drop=0 updrop=0 txdrop=0 vadsup=311 rxovf=105 heap=5293267 int=40115 intmax=17408 dma=32375 dmamax=17408 lowint=11915 lowdma=3584 ifree=40115 iblocks=9 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (52008) audio_io: mic peak L=11 R=14 out=3 ref=11 dead=2 ns=0 (agent speaking)
+I (52533) audio_io: mic peak L=10 R=11 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (52602) main: TLM up=51.9 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.8 draw=21.6/41.2 amp=0.226/0.594 low=0.20/0.54 mid=0.17/0.46 high=0.10/0.29 pk=0.483/0.676 turns=8 mic=784384 rx=993024 played=993024 drop=0 updrop=0 txdrop=0 vadsup=320 rxovf=105 heap=5297951 int=44799 intmax=17408 dma=37059 dmamax=17408 lowint=11915 lowdma=3584 ifree=44799 iblocks=13 ialloc=582 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (52674) history_store: saved slot 2 seq 19: 2133 bytes
+I (53044) audio_io: mic peak L=12 R=11 out=3 ref=3 dead=2 ns=1 (agent speaking)
+I (53555) audio_io: mic peak L=2193 R=1592 out=197 ref=1315 dead=2 ns=126 (agent speaking)
+I (53607) main: TLM up=52.9 face=orb beh=SPEAKING src=agent sess=ready frames=15 fps=14.7 draw=28.8/42.5 amp=0.215/0.573 low=0.18/0.50 mid=0.18/0.53 high=0.13/0.42 pk=0.483/0.676 turns=8 mic=788480 rx=1026304 played=1026304 drop=0 updrop=0 txdrop=0 vadsup=333 rxovf=105 heap=5296391 int=43239 intmax=17408 dma=35499 dmamax=17408 lowint=11915 lowdma=3584 ifree=43239 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (54064) audio_io: mic peak L=4029 R=3145 out=16 ref=1868 dead=2 ns=6 (agent speaking)
+I (54573) audio_io: mic peak L=15 R=12 out=3 ref=3 dead=2 ns=0 (agent speaking)
+I (54612) main: TLM up=53.9 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.8 draw=31.3/44.6 amp=0.425/0.573 low=0.34/0.48 mid=0.38/0.54 high=0.31/0.44 pk=0.483/0.676 turns=8 mic=821248 rx=1057024 played=1057024 drop=0 updrop=0 txdrop=0 vadsup=333 rxovf=105 heap=5294527 int=41375 intmax=17408 dma=33635 dmamax=17408 lowint=11915 lowdma=3584 ifree=41375 iblocks=13 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (55084) audio_io: mic peak L=5946 R=4670 out=34 ref=2474 dead=2 ns=5 (agent speaking)
+I (55596) audio_io: mic peak L=7139 R=6017 out=262 ref=2675 dead=3 ns=13 (agent speaking)
+I (55617) main: TLM up=54.9 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.6 draw=23.8/43.9 amp=0.523/0.602 low=0.45/0.54 mid=0.45/0.55 high=0.34/0.47 pk=0.483/0.676 turns=8 mic=845824 rx=1090304 played=1090304 drop=0 updrop=0 txdrop=0 vadsup=337 rxovf=105 heap=5293267 int=40115 intmax=17408 dma=32375 dmamax=17408 lowint=11915 lowdma=3584 ifree=40115 iblocks=9 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (56104) audio_io: mic peak L=769 R=633 out=9 ref=1263 dead=2 ns=93 (agent speaking)
+I (56627) main: TLM up=55.9 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.1 draw=28.2/43.9 amp=0.535/0.590 low=0.48/0.55 mid=0.43/0.51 high=0.30/0.37 pk=0.483/0.676 turns=8 mic=876544 rx=1123584 played=1123584 drop=0 updrop=0 txdrop=0 vadsup=337 rxovf=105 heap=5296391 int=43239 intmax=17408 dma=35499 dmamax=17408 lowint=11915 lowdma=3584 ifree=43239 iblocks=12 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (56630) audio_io: mic peak L=900 R=691 out=28 ref=878 dead=2 ns=23 (agent speaking)
+I (57035) dg_agent: agent finished speaking
+I (57035) main: turn complete, 1134080 audio bytes received
+I (57138) audio_io: mic peak L=352 R=282 out=3 ref=155 dead=2 ns=1 (agent speaking)
+I (57631) main: TLM up=56.9 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.2 draw=29.5/48.6 amp=0.482/0.584 low=0.44/0.54 mid=0.38/0.48 high=0.27/0.38 pk=0.483/0.676 turns=8 mic=909312 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=337 rxovf=105 heap=5296387 int=43235 intmax=17408 dma=35495 dmamax=17408 lowint=11915 lowdma=3584 ifree=43235 iblocks=12 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (57648) audio_io: mic peak L=2010 R=1507 out=3 ref=1662 dead=2 ns=0 (agent speaking)
+I (58159) audio_io: mic peak L=16 R=14 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (58302) ui: EVT beh SPEAKING->LISTENING after=31.93s
+I (58636) main: TLM up=57.9 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=15.7 draw=19.2/40.3 amp=0.144/0.471 low=0.13/0.43 mid=0.11/0.36 high=0.07/0.24 pk=0.483/0.676 turns=8 mic=927744 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5293267 int=40115 intmax=17408 dma=32375 dmamax=17408 lowint=11915 lowdma=3584 ifree=40115 iblocks=9 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (59641) main: TLM up=58.9 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=16.8 draw=20.6/36.7 amp=0.000/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.676 turns=8 mic=960512 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5293267 int=40115 intmax=17408 dma=32375 dmamax=17408 lowint=11915 lowdma=3584 ifree=40115 iblocks=9 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (60646) main: TLM up=59.9 face=orb beh=LISTENING src=mic sess=ready frames=18 fps=17.4 draw=18.4/35.9 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.676 turns=8 mic=991232 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5297839 int=44687 intmax=17408 dma=36947 dmamax=17408 lowint=11915 lowdma=3584 ifree=44687 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (61171) audio_io: mic peak L=10 R=12 out=10 ref=2 dead=2 ns=5
+I (61658) main: TLM up=60.9 face=orb beh=LISTENING src=mic sess=ready frames=18 fps=17.5 draw=20.8/35.6 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.676 turns=8 mic=1024000 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5296275 int=43123 intmax=17408 dma=35383 dmamax=17408 lowint=11915 lowdma=3584 ifree=43123 iblocks=12 ialloc=586 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (62663) main: TLM up=61.9 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=17.4 draw=20.9/35.5 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.676 turns=8 mic=1056768 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5293155 int=40003 intmax=17408 dma=32263 dmamax=17408 lowint=11915 lowdma=3584 ifree=40003 iblocks=10 ialloc=590 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (63302) ui: EVT beh LISTENING->IDLE after=5.00s
+I (63487) ui: EVT beh IDLE->LISTENING after=0.19s
+I (63668) main: TLM up=62.9 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=16.7 draw=18.6/34.5 amp=0.026/0.118 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.676 turns=8 mic=1089536 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5292927 int=39775 intmax=17408 dma=31963 dmamax=17408 lowint=11915 lowdma=3584 ifree=39807 iblocks=9 ialloc=591 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (63872) dg_agent: user started speaking
+I (64171) audio_io: mic peak L=738 R=669 out=133 ref=2 dead=2 ns=367
+I (64673) main: TLM up=64.0 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=16.7 draw=20.4/35.6 amp=0.078/0.116 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.676 turns=8 mic=1120256 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5296275 int=43123 intmax=17408 dma=35383 dmamax=17408 lowint=11915 lowdma=3584 ifree=43123 iblocks=13 ialloc=586 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (65678) main: TLM up=65.0 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=16.7 draw=19.8/36.0 amp=0.105/0.152 low=0.02/0.05 mid=0.04/0.13 high=0.04/0.13 pk=0.483/0.676 turns=8 mic=1153024 rx=1134080 played=1134080 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5296279 int=43127 intmax=17408 dma=35387 dmamax=17408 lowint=11915 lowdma=3584 ifree=43127 iblocks=12 ialloc=586 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (65966) dg_agent: user: Thanks. What's a good name for a gray cat?
+I (65967) dg_agent: unhandled message type EndOfTurn
+I (66662) dg_agent: assistant: Hmm, gray cats suit names that feel a little soft and a little sly, like Miso, Smokey, Ash, or Luna.
+I (66683) main: TLM up=66.0 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=16.5 draw=27.2/38.2 amp=0.084/0.092 low=0.03/0.03 mid=0.07/0.08 high=0.07/0.08 pk=0.483/0.676 turns=10 mic=1185792 rx=1136384 played=1136384 drop=0 updrop=0 txdrop=0 vadsup=344 rxovf=105 heap=5294439 int=41287 intmax=17408 dma=33547 dmamax=17408 lowint=11915 lowdma=3584 ifree=41359 iblocks=13 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (66693) ui: EVT beh LISTENING->SPEAKING after=3.21s
+I (66736) audio_io: mic peak L=14 R=13 out=11 ref=6 dead=2 ns=1 (agent speaking)
+I (67247) audio_io: mic peak L=14 R=14 out=14 ref=2 dead=2 ns=1 (agent speaking)
+I (67688) main: TLM up=67.0 face=orb beh=SPEAKING src=agent sess=ready frames=16 fps=15.9 draw=27.5/43.8 amp=0.005/0.006 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.676 turns=10 mic=1185792 rx=1179904 played=1179904 drop=0 updrop=0 txdrop=0 vadsup=359 rxovf=105 heap=5297859 int=44707 intmax=17408 dma=36967 dmamax=17408 lowint=11915 lowdma=3584 ifree=44707 iblocks=14 ialloc=583 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (67757) audio_io: mic peak L=11 R=15 out=11 ref=2 dead=2 ns=1 (agent speaking)
+I (68187) history_store: saved slot 3 seq 20: 2289 bytes
+I (68270) audio_io: mic peak L=1662 R=1300 out=13 ref=1541 dead=2 ns=2 (agent speaking)
+I (68693) main: TLM up=68.0 face=orb beh=SPEAKING src=agent sess=ready frames=15 fps=15.1 draw=28.9/44.2 amp=0.185/0.506 low=0.16/0.45 mid=0.14/0.41 high=0.08/0.22 pk=0.483/0.676 turns=10 mic=1185792 rx=1223424 played=1223424 drop=0 updrop=0 txdrop=0 vadsup=375 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (68778) audio_io: mic peak L=10 R=12 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (69289) audio_io: mic peak L=2845 R=2166 out=1134 ref=1566 dead=2 ns=978 (agent speaking)
+I (69698) main: TLM up=69.0 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.7 draw=28.2/43.2 amp=0.340/0.612 low=0.25/0.51 mid=0.30/0.53 high=0.26/0.46 pk=0.483/0.676 turns=10 mic=1202176 rx=1264384 played=1264384 drop=0 updrop=0 txdrop=0 vadsup=383 rxovf=105 heap=5294695 int=41543 intmax=17408 dma=33803 dmamax=17408 lowint=11915 lowdma=3584 ifree=41543 iblocks=11 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (69814) audio_io: mic peak L=1149 R=964 out=26 ref=2263 dead=2 ns=18 (agent speaking)
+I (70324) audio_io: mic peak L=396 R=300 out=4 ref=598 dead=2 ns=1 (agent speaking)
+I (70703) main: TLM up=70.0 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.0 draw=31.1/49.2 amp=0.553/0.629 low=0.49/0.57 mid=0.44/0.51 high=0.26/0.31 pk=0.483/0.676 turns=10 mic=1230848 rx=1297664 played=1297664 drop=0 updrop=0 txdrop=0 vadsup=385 rxovf=105 heap=5297587 int=44435 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44435 iblocks=13 ialloc=585 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (70834) audio_io: mic peak L=380 R=317 out=3 ref=796 dead=2 ns=1 (agent speaking)
+I (71344) audio_io: mic peak L=153 R=135 out=3 ref=56 dead=2 ns=1 (agent speaking)
+I (71708) main: TLM up=71.0 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.8 draw=24.7/42.9 amp=0.292/0.560 low=0.23/0.46 mid=0.23/0.48 high=0.19/0.38 pk=0.483/0.676 turns=10 mic=1230848 rx=1328384 played=1328384 drop=0 updrop=0 txdrop=0 vadsup=400 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (71853) audio_io: mic peak L=1889 R=1423 out=14 ref=1731 dead=2 ns=5 (agent speaking)
+I (72364) audio_io: mic peak L=3951 R=2975 out=85 ref=2343 dead=2 ns=4 (agent speaking)
+I (72713) main: TLM up=72.0 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.3 draw=30.6/46.8 amp=0.489/0.595 low=0.43/0.57 mid=0.38/0.48 high=0.27/0.39 pk=0.483/0.676 turns=10 mic=1230848 rx=1361664 played=1361664 drop=0 updrop=0 txdrop=0 vadsup=416 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (72875) audio_io: mic peak L=12 R=14 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (73384) audio_io: mic peak L=3748 R=2936 out=26 ref=2576 dead=2 ns=0 (agent speaking)
+I (73718) main: TLM up=73.0 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=14.4 draw=33.9/46.6 amp=0.301/0.669 low=0.27/0.62 mid=0.23/0.52 high=0.14/0.31 pk=0.483/0.676 turns=10 mic=1230848 rx=1392384 played=1392384 drop=0 updrop=0 txdrop=0 vadsup=432 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (73909) audio_io: mic peak L=1919 R=1438 out=4 ref=1849 dead=2 ns=2 (agent speaking)
+I (74418) audio_io: mic peak L=2243 R=1687 out=16 ref=1400 dead=2 ns=2 (agent speaking)
+I (74723) main: TLM up=74.0 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.8 draw=29.0/48.7 amp=0.515/0.659 low=0.46/0.60 mid=0.40/0.52 high=0.26/0.38 pk=0.483/0.676 turns=10 mic=1230848 rx=1425664 played=1425664 drop=0 updrop=0 txdrop=0 vadsup=447 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (74928) audio_io: mic peak L=11 R=14 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (75416) dg_agent: assistant: If you want, I can lean sweeter or weirder.
+I (75440) audio_io: mic peak L=3180 R=2520 out=208 ref=1602 dead=2 ns=888 (agent speaking)
+I (75728) main: TLM up=75.0 face=orb beh=SPEAKING src=agent sess=ready frames=14 fps=13.5 draw=26.9/46.2 amp=0.265/0.481 low=0.21/0.38 mid=0.22/0.43 high=0.20/0.40 pk=0.483/0.676 turns=11 mic=1243136 rx=1456384 played=1456384 drop=0 updrop=0 txdrop=0 vadsup=457 rxovf=105 heap=5292423 int=39271 intmax=17408 dma=31531 dmamax=17408 lowint=11915 lowdma=3584 ifree=39271 iblocks=11 ialloc=592 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (75949) audio_io: mic peak L=564 R=428 out=4 ref=1484 dead=2 ns=2 (agent speaking)
+I (76459) audio_io: mic peak L=13 R=13 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (76734) main: TLM up=76.0 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.2 draw=32.4/45.6 amp=0.376/0.622 low=0.35/0.57 mid=0.28/0.47 high=0.14/0.26 pk=0.483/0.676 turns=11 mic=1267712 rx=1489664 played=1489664 drop=0 updrop=0 txdrop=0 vadsup=461 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (76941) history_store: saved slot 4 seq 21: 2339 bytes
+I (76968) audio_io: mic peak L=11 R=11 out=3 ref=2 dead=2 ns=1 (agent speaking)
+I (77494) audio_io: mic peak L=10 R=12 out=7 ref=2 dead=2 ns=3 (agent speaking)
+I (77739) main: TLM up=77.0 face=orb beh=SPEAKING src=agent sess=ready frames=16 fps=15.2 draw=17.0/42.7 amp=0.022/0.151 low=0.02/0.11 mid=0.02/0.15 high=0.01/0.10 pk=0.483/0.676 turns=11 mic=1267712 rx=1522944 played=1522944 drop=0 updrop=0 txdrop=0 vadsup=476 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (78005) audio_io: mic peak L=1215 R=1080 out=12 ref=1786 dead=2 ns=42 (agent speaking)
+I (78515) audio_io: mic peak L=1851 R=1532 out=36 ref=2179 dead=2 ns=417 (agent speaking)
+I (78744) main: TLM up=78.0 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=12.8 draw=27.9/44.0 amp=0.544/0.681 low=0.47/0.63 mid=0.45/0.52 high=0.32/0.43 pk=0.483/0.681 turns=11 mic=1277952 rx=1553664 played=1553664 drop=0 updrop=0 txdrop=0 vadsup=487 rxovf=105 heap=5296255 int=43103 intmax=17408 dma=35363 dmamax=17408 lowint=11915 lowdma=3584 ifree=42875 iblocks=13 ialloc=587 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (78943) dg_agent: agent finished speaking
+I (78943) main: turn complete, 1559040 audio bytes received
+I (79023) audio_io: mic peak L=563 R=425 out=3 ref=1674 dead=2 ns=1 (agent speaking)
+I (79533) audio_io: mic peak L=1112 R=841 out=3 ref=2040 dead=2 ns=1 (agent speaking)
+I (79749) main: TLM up=79.0 face=orb beh=SPEAKING src=agent sess=ready frames=13 fps=13.4 draw=33.7/43.7 amp=0.552/0.645 low=0.50/0.59 mid=0.43/0.51 high=0.26/0.31 pk=0.483/0.681 turns=11 mic=1302528 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=491 rxovf=105 heap=5297391 int=44239 intmax=17408 dma=36695 dmamax=17408 lowint=11915 lowdma=3584 ifree=44467 iblocks=13 ialloc=585 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (80043) audio_io: mic peak L=12 R=12 out=3 ref=2 dead=2 ns=0 (agent speaking)
+I (80242) ui: EVT beh SPEAKING->LISTENING after=13.55s
+I (80756) main: TLM up=80.0 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=15.6 draw=25.9/40.9 amp=0.096/0.364 low=0.09/0.34 mid=0.07/0.26 high=0.04/0.13 pk=0.483/0.681 turns=11 mic=1320960 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5292939 int=39787 intmax=17408 dma=32047 dmamax=17408 lowint=11915 lowdma=3584 ifree=39983 iblocks=9 ialloc=590 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (81761) main: TLM up=81.0 face=orb beh=LISTENING src=mic sess=ready frames=16 fps=16.7 draw=18.6/35.8 amp=0.002/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1351680 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5297815 int=44663 intmax=17408 dma=36923 dmamax=17408 lowint=11915 lowdma=3584 ifree=44663 iblocks=13 ialloc=584 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (82766) main: TLM up=82.0 face=orb beh=LISTENING src=mic sess=ready frames=18 fps=17.0 draw=14.7/34.6 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1384448 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5294695 int=41543 intmax=17408 dma=33803 dmamax=17408 lowint=11915 lowdma=3584 ifree=41543 iblocks=11 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (83056) audio_io: mic peak L=14 R=13 out=12 ref=2 dead=2 ns=8
+I (83771) main: TLM up=83.0 face=orb beh=LISTENING src=mic sess=ready frames=17 fps=17.5 draw=22.4/36.9 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1417216 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5293135 int=39983 intmax=17408 dma=32243 dmamax=17408 lowint=11915 lowdma=3584 ifree=39983 iblocks=10 ialloc=590 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (84776) main: TLM up=84.1 face=orb beh=LISTENING src=mic sess=ready frames=18 fps=17.4 draw=20.6/35.2 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1447936 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5295955 int=42803 intmax=17408 dma=35063 dmamax=17408 lowint=11915 lowdma=3584 ifree=42803 iblocks=12 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (85262) ui: EVT beh LISTENING->IDLE after=5.02s
+I (85781) main: TLM up=85.1 face=orb beh=IDLE src=mic sess=ready frames=16 fps=16.6 draw=21.6/35.3 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1480704 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5294695 int=41543 intmax=17408 dma=33803 dmamax=17408 lowint=11915 lowdma=3584 ifree=41543 iblocks=11 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (86056) audio_io: mic peak L=11 R=11 out=10 ref=2 dead=2 ns=1
+I (86786) main: TLM up=86.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=14.7 draw=19.6/34.9 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1513472 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5294695 int=41543 intmax=17408 dma=33803 dmamax=17408 lowint=11915 lowdma=3584 ifree=41543 iblocks=11 ialloc=588 bat=98 mv=4208 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (87791) main: TLM up=87.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=15.0 draw=29.7/37.1 amp=0.004/0.004 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1546240 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5293135 int=39983 intmax=17408 dma=32243 dmamax=17408 lowint=11915 lowdma=3584 ifree=39983 iblocks=10 ialloc=590 bat=98 mv=4208 chg=1 chgst=3 rssi=-40 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (88796) main: TLM up=88.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=14.7 draw=21.2/35.1 amp=0.007/0.010 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1576960 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5296255 int=43103 intmax=17408 dma=35363 dmamax=17408 lowint=11915 lowdma=3584 ifree=43103 iblocks=12 ialloc=586 bat=98 mv=4208 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (89072) audio_io: mic peak L=12 R=12 out=11 ref=2 dead=2 ns=1
+I (89802) main: TLM up=89.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=15.3 draw=19.8/36.5 amp=0.005/0.005 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1609728 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5293135 int=39983 intmax=17408 dma=32243 dmamax=17408 lowint=11915 lowdma=3584 ifree=39983 iblocks=10 ialloc=590 bat=98 mv=4208 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (90807) main: TLM up=90.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=14.8 draw=22.7/37.5 amp=0.005/0.008 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1642496 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5293135 int=39983 intmax=17408 dma=32243 dmamax=17408 lowint=11915 lowdma=3584 ifree=39983 iblocks=9 ialloc=590 bat=98 mv=4208 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (91812) main: TLM up=91.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=15.1 draw=22.6/36.2 amp=0.007/0.008 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1673216 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5294695 int=41543 intmax=17408 dma=33803 dmamax=17408 lowint=11915 lowdma=3584 ifree=41543 iblocks=11 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (92072) audio_io: mic peak L=15 R=14 out=10 ref=2 dead=2 ns=1
+I (92823) main: TLM up=92.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=14.4 draw=18.6/35.6 amp=0.006/0.006 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1705984 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5294695 int=41543 intmax=17408 dma=33803 dmamax=17408 lowint=11915 lowdma=3584 ifree=41543 iblocks=11 ialloc=588 bat=98 mv=4207 chg=1 chgst=3 rssi=-37 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (93828) main: TLM up=93.1 face=orb beh=IDLE src=mic sess=ready frames=15 fps=14.9 draw=25.2/36.6 amp=0.006/0.006 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1738752 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5292939 int=39787 intmax=17408 dma=32047 dmamax=17408 lowint=11915 lowdma=3584 ifree=39983 iblocks=9 ialloc=590 bat=98 mv=4207 chg=1 chgst=3 rssi=-39 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (94839) main: EVT idletimeout after=15.1s
+I (94840) session_ctl: stopping session
+I (94840) main: TLM up=94.1 face=orb beh=IDLE src=mic sess=notready frames=14 fps=14.6 draw=23.2/35.5 amp=0.007/0.006 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=1771520 rx=1559040 played=1559040 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5293135 int=39983 intmax=17408 dma=32243 dmamax=17408 lowint=11915 lowdma=3584 ifree=39983 iblocks=10 ialloc=590 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (94894) audio_io: microphone parked
+I (95795) dg_agent: session stopped
+I (95795) session_ctl: stopped | internal=46911 B (largest 17408 B)
+I (95798) ui: EVT beh IDLE->DISCONNECTED after=10.54s
+I (95845) main: TLM up=95.1 face=orb beh=DISCONNECTED src=mic sess=stopped frames=22 fps=20.8 draw=14.9/35.9 amp=0.003/0.006 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=0 rx=1559040 played=0 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5340387 int=54351 intmax=18432 dma=46611 dmamax=18432 lowint=11915 lowdma=3584 ifree=54351 iblocks=19 ialloc=561 bat=98 mv=4207 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (96850) main: TLM up=96.1 face=orb beh=DISCONNECTED src=mic sess=stopped frames=25 fps=24.9 draw=13.7/14.1 amp=0.000/0.000 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=0 rx=1559040 played=0 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5340399 int=54363 intmax=18432 dma=46623 dmamax=18432 lowint=11915 lowdma=3584 ifree=54363 iblocks=18 ialloc=560 bat=98 mv=4208 chg=1 chgst=3 rssi=-38 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0
+I (97855) main: TLM up=97.1 face=orb beh=DISCONNECTED src=mic sess=stopped frames=27 fps=26.2 draw=13.3/13.7 amp=0.000/0.000 low=0.00/0.00 mid=0.00/0.00 high=0.00/0.00 pk=0.483/0.681 turns=11 mic=0 rx=1559040 played=0 drop=0 updrop=0 txdrop=0 vadsup=498 rxovf=105 heap=5340407 int=54371 intmax=18432 dma=46631 dmamax=18432 lowint=11915 lowdma=3584 ifree=54371 iblocks=18 ialloc=560 bat=98 mv=4208 chg=1 chgst=3 rssi=-37 bars=4 ch=11 clk=2 alm=0 panel=-1 slp=0 bri=100 ps=0 vbus=1 ext=1 dir=1 di=0 drift=0 alate=0 wd=0

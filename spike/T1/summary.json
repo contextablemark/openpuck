@@ -1,0 +1,87 @@
+{
+  "alloc_failed_in_windows": 0,
+  "alloc_failed_mid": 0,
+  "alloc_failed_start": 0,
+  "alloc_failed_total": 0,
+  "cycles": 12,
+  "drops": 0,
+  "fps": {
+    "notready/BUFFERING": {
+      "avg": 21.833333333333332,
+      "max": 24.6,
+      "min": 20.4,
+      "n": 3
+    },
+    "notready/IDLE": {
+      "avg": 21.939999999999998,
+      "max": 30.3,
+      "min": 20.6,
+      "n": 15
+    },
+    "notready/LISTENING": {
+      "avg": 26.0,
+      "max": 28.2,
+      "min": 23.8,
+      "n": 2
+    },
+    "ready/BUFFERING": {
+      "avg": 21.066666666666666,
+      "max": 23.7,
+      "min": 19.2,
+      "n": 6
+    },
+    "ready/IDLE": {
+      "avg": 20.338461538461537,
+      "max": 21.3,
+      "min": 15.9,
+      "n": 117
+    },
+    "ready/INITIALIZING": {
+      "avg": 20.25714285714286,
+      "max": 21.1,
+      "min": 18.1,
+      "n": 28
+    },
+    "ready/LISTENING": {
+      "avg": 17.114754098360653,
+      "max": 24.2,
+      "min": 15.7,
+      "n": 61
+    },
+    "ready/SPEAKING": {
+      "avg": 23.04333333333332,
+      "max": 24.9,
+      "min": 20.3,
+      "n": 450
+    },
+    "stopped/DISCONNECTED": {
+      "avg": 30.117910447761176,
+      "max": 30.3,
+      "min": 28.9,
+      "n": 67
+    },
+    "stopped/IDLE": {
+      "avg": 28.9,
+      "max": 28.9,
+      "min": 28.9,
+      "n": 1
+    }
+  },
+  "label": "T1",
+  "lowdma": 0,
+  "obk_cycles": 0,
+  "panics": 0,
+  "playback_drop": 0,
+  "port_gaps": 0,
+  "port_silent": 0,
+  "reboots": 0,
+  "rxovf": 30,
+  "sessions": 12,
+  "soak_done": true,
+  "soak_failed": false,
+  "tlm_samples": 750,
+  "txdrop": 0,
+  "updrop": 0,
+  "wdt_backtraces": 0,
+  "windows": []
+}

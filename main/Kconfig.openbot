@@ -1,0 +1,449 @@
+menu "OpenBot Puck spike (Milestone 1)"
+
+    config OPENBOT_SPIKE_SOAK
+        bool "Run the Deepgram session soak loop at boot"
+        default n
+        help
+            Replaces the normal session with a self-driving Deepgram session
+            loop. Each cycle starts a session, waits for it to be ready, nudges
+            the agent ("Tell me a five-sentence story about a lighthouse
+            keeper.") so TTS streams, lets the stock 15 s idle timeout stop
+            the session, sleeps the gap, and repeats for OPENBOT_SOAK_MINUTES.
+            It logs "EVT soak cycle=<n> start|ready|stopped" and "EVT soak
+            done". It opens no OpenBot connections itself: it is the control
+            arm (A0) that both dual-connection experiments compare against.
+            A bench tool for the Milestone 1 spike, not something that ships.
+            Leave it off in anything that ships.
+
+    config OPENBOT_SOAK_MINUTES
+        int "Soak duration (minutes)"
+        depends on OPENBOT_SPIKE_SOAK
+        default 30
+        range 1 600
+        help
+            How long the soak keeps cycling before it stops and prints its
+            summary.
+
+    config OPENBOT_SOAK_GAP_S
+        int "Pause between soak cycles (seconds)"
+        depends on OPENBOT_SPIKE_SOAK
+        default 5
+        range 0 120
+        help
+            Idle time between one soak cycle ending and the next starting. Zero
+            runs the cycles back to back.
+
+    config OPENBOT_SOAK_SILENT
+        bool "Silent soak: speaker at volume 0"
+        depends on OPENBOT_SPIKE_SOAK
+        default n
+        help
+            Bench only. Forces every volume (the factory default, the saved
+            level and any set or adjust request) to 0 so an unattended soak is
+            inaudible, while the playback path, counters and orb state run
+            unchanged. All arms of an experiment must use the same setting,
+            because speaker level changes how much echo reaches the microphone
+            and therefore how much audio goes up the network during replies.
+            Volume requests are no-ops while the switch is on: every level
+            clamps to 0, which equals the current level, so
+            audio_io_set_volume_live() returns early and nothing is written to
+            the codec or to NVS. The agent may answer "Already at maximum
+            volume, 0". Turning the switch off restores normal clamping.
+
+    config OPENBOT_SPIKE_DUAL
+        bool "Experiment 1: OpenBot TLS connection during a live Deepgram session"
+        depends on OPENBOT_SPIKE_SOAK
+        default n
+        help
+            Experiment 1. Each soak cycle opens a second TLS connection to
+            OpenBot (/api/v2 REST: send a message, poll the run, list the
+            messages) while the Deepgram socket is live, to see whether the
+            device's DMA-capable internal RAM and the session survive the
+            overlap. Needs the soak. The arm below picks when the OpenBot
+            send starts.
+
+    choice OPENBOT_DUAL_ARM
+        prompt "When the OpenBot request starts"
+        depends on OPENBOT_SPIKE_DUAL
+        default OPENBOT_DUAL_ARM_MIDTURN
+        help
+            Which overlap Experiment 1 provokes.
+
+        config OPENBOT_DUAL_ARM_MIDTURN
+            bool "Mid-turn, while audio streams both ways"
+            help
+                3 s after the session is ready, while TTS streams down and
+                the mic streams up.
+        config OPENBOT_DUAL_ARM_COLLIDE
+            bool "Collide, into Deepgram's handshake"
+            help
+                In the soak's before_start hook, just before session start
+                (+~400 ms), so the OpenBot request meets Deepgram's handshake.
+    endchoice
+
+    config OPENBOT_ONE_AT_A_TIME
+        bool "Serialise: never overlap Deepgram and OpenBot"
+        depends on OPENBOT_SPIKE_DUAL
+        default n
+        help
+            Fallback arm for the dual soak. Before any OpenBot request opens,
+            it waits while session_ctl_is_running() || session_ctl_is_busy(),
+            so Deepgram and OpenBot never overlap and any difference from the
+            overlapping runs is down to the overlap itself.
+
+    config OPENBOT_BASE_URL
+        string "OpenBot API base URL"
+        default "https://api.open.bot"
+        help
+            Root of the OpenBot API, without a trailing slash. Change it only
+            to point the spike at a staging server.
+
+    config OPENBOT_ORG
+        string "OpenBot organisation"
+        default ""
+        help
+            The organisation the Bot belongs to, as it appears in the OpenBot
+            API paths.
+
+    config OPENBOT_API_KEY
+        string "OpenBot API key"
+        default ""
+        help
+            The obk_ key the spike's client sends on every request, read from
+            the build (obk_client.c). Storing it in NVS is Milestone 2. Never
+            commit a real key: keep it in your untracked sdkconfig only.
+
+    config OPENBOT_BOT_ID
+        string "OpenBot Bot id"
+        default ""
+        help
+            Identifier of the Bot the device talks to.
+
+    config OPENBOT_CONVERSATION_ID
+        string "Existing OpenBot conversation id to reuse"
+        default ""
+        help
+            An existing conversation to reuse. createConversation always makes
+            a NEW conversation, so the spike seeds one by hand. Leave it empty
+            and the spike creates one per boot.
+
+    config OPENBOT_LIST_LIMIT
+        int "Limit for listConversationMessages"
+        default 3
+        range 1 10
+        help
+            The limit query parameter of listConversationMessages, and
+            nothing else. Defaults to 3; 2 is the tuning value. Kept small so
+            the response fits the device's buffers.
+
+    config OPENBOT_HOME_FIELD
+        bool "OpenBot home field face"
+        default n
+        help
+            Builds the "openbot_home" face: the field behind OpenBot's empty
+            chat on the web (a soft gradient of four drifting blobs and three
+            rings of dots turning slowly), centred on the panel, lit by the
+            voice. The face is added to the upstream "Default display face"
+            choice (UI_DEFAULT_FACE_CHOICE) as "OpenBot home"; select it
+            there to make it the default face. Once shown it takes, in PSRAM:
+            about 129 kB for the field as the board runs it (the rings alone,
+            OPENBOT_HOME_GLOW off, with room for the spectrum ring), 298 kB
+            with the glow; plus about 40 kB for the speaking caption and
+            84 kB for the idle clock's text, when those are on.
+
+    config OPENBOT_HOME_R_PX
+        int "Home field R (pixels)"
+        depends on OPENBOT_HOME_FIELD
+        default 179
+        range 100 200
+        help
+            The shader's R (0.3 x the message box's width on the web): the
+            gradient's scale, and the rings sit at 1.08, 1.165 and 1.25 R.
+            179 puts the outer ring's dots about 6 px inside the 466 px
+            glass at rest.
+
+    config OPENBOT_HOME_DOT_SCALE_PCT
+        int "Home field dot size (percent)"
+        depends on OPENBOT_HOME_FIELD
+        default 140
+        range 50 300
+        help
+            Dot size and soft edge, in percent of the web's proportion to R.
+            100 is the web: at R 179 a dot is 1.0 to 2.4 px across its core,
+            which reads too fine on the panel. 140, the default, is the size
+            signed off on the panel. The dots' cost grows with their area,
+            roughly the square of this.
+
+    config OPENBOT_HOME_GLOW
+        bool "Draw the home field's gradient glow"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            The soft gradient behind the rings. Off draws the rings alone on
+            black, which is cheaper (no gradient stripes to stretch or flush)
+            and lets the two be compared on the panel.
+
+    config OPENBOT_HOME_GLOW_GAIN_PCT
+        int "Home field glow brightness (percent)"
+        depends on OPENBOT_HOME_FIELD
+        default 100
+        range 0 400
+        help
+            Multiplies the gradient's alpha. 100 is the web's dark theme
+            (0.18 at the centre), which is faint on a black AMOLED.
+
+    config OPENBOT_HOME_RING_GAIN_PCT
+        int "Home field ring brightness (percent)"
+        depends on OPENBOT_HOME_FIELD
+        default 100
+        range 0 400
+        help
+            Multiplies each dot's alpha, separately from the glow. 100 is the
+            web's dark theme (0.28 at most), which may be too faint on black.
+
+    config OPENBOT_HOME_GLOW_STRIPES
+        int "Redraw the home field's glow over this many frames"
+        depends on OPENBOT_HOME_GLOW
+        default 8
+        range 1 10
+        help
+            The glow drifts slowly, so each frame redraws and flushes only one
+            of this many horizontal stripes of it. A stripe whose energy has
+            moved on is redrawn at once, and all of it is redrawn while the
+            intro grows and fades it in. 1 redraws (and flushes) the whole
+            glow every frame. Over 8 frames the drift moves the glow by at
+            most a twentieth of an RGB565 step, well under the dither, and
+            each frame redraws and flushes about half as much as at 4.
+
+    config OPENBOT_HOME_ATTACK_HZ
+        int "Home field rise rate toward a louder voice (per second)"
+        depends on OPENBOT_HOME_FIELD
+        default 20
+        range 5 60
+        help
+            How fast the rings' energy (their size and the dots' alpha) rises
+            toward a louder voice: energy += (wanted - energy)(1 - e^(-rate dt)).
+            The web eases at 5 both ways; 20 covers about three quarters of a
+            step in one frame at 15 fps, so the rings follow the voice.
+            Falling, and the glow and the rotation speed, keep the web's 5.
+
+    config OPENBOT_HOME_INTRO_ON_SESSION
+        bool "Replay the home field's intro when a voice session starts"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            The intro (the field fades and grows in, then each ring draws
+            itself from the top) plays when the face appears. With this on it
+            also plays whenever a voice session starts, so connecting looks
+            like the web's first view.
+
+    config OPENBOT_HOME_PHASE_TIMING
+        bool "Log how long each home field render phase takes"
+        depends on OPENBOT_HOME_FIELD
+        default n
+        help
+            Logs "EVT obkhome phase ..." every 60 frames: the grid, glow and
+            dots times in microseconds, the pixels each wrote, the area
+            invalidated, and the dots' time split into the sprite list
+            (build), erasing last frame's (erase) and drawing (blend), with
+            the pixels erased. A bench aid. Leave it off in anything that
+            ships. The spectrum ring's and the caption's shares follow on the
+            same line (spec_* and cap_*: microseconds, pixels drawn and put
+            back, pixels and areas invalidated).
+
+    config OPENBOT_HOME_LISTEN_SPECTRUM
+        bool "Home field: a spectrum ring while the user speaks"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            While listening, a ring of 48 spokes rises inside the rings: bars
+            of up to three soft dots round 0.6 R pointing in, the low band at
+            the bottom (pink), the mid at the sides and the high at the top
+            (periwinkle), each flickering at its own constant tempo, in the
+            rings' dot profile and palette. It fades in and out in a quarter
+            of a second. Not drawn at all outside listening, so the other
+            states cost what they did. Room for its sprites is about 40 kB
+            more PSRAM (86 kB with the glow, which copies aside what every
+            dot covers).
+
+    config OPENBOT_HOME_SPEAK_CAPTION
+        bool "Home field: a live caption while the puck speaks"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            While the agent speaks, one line of what it is saying sits in the
+            centre of the rings (Montserrat Medium 28, at most 330 px wide,
+            and narrower when OPENBOT_HOME_R_PX draws the rings smaller than
+            about R 163, to keep inside the inner ring),
+            in the status word's colour lifted towards white
+            (OPENBOT_HOME_CAPTION_WHITE_PCT). Each sentence is
+            shown when its audio reaches the speaker, not when its text
+            arrives, and its lines are paced across its audio by their
+            length; the last line fades out when the speech ends, and
+            barge-in, an interrupt or a stopped session clear it at once; the
+            rest of an interrupted turn is never shown. The user's words are
+            never shown. A status confirmation flashed while it speaks takes
+            the centre back in the frame it appears. About 40 kB of PSRAM
+            once shown.
+
+    config OPENBOT_HOME_CAPTION_WHITE_PCT
+        int "Caption: how far its colour is lifted towards white (%)"
+        depends on OPENBOT_HOME_SPEAK_CAPTION || OPENBOT_HOME_IDLE_CLOCK
+        default 20
+        range 0 100
+        help
+            The caption starts from the status word's colour (the colour you
+            chose, lifted to stay readable, as "ready" is drawn) and is taken
+            this far towards white. 0 matches "ready" exactly; 100 is white.
+            The idle clock's time (OPENBOT_HOME_IDLE_CLOCK) takes the same
+            colour.
+
+    config OPENBOT_HOME_IDLE_CLOCK
+        bool "Home field: the rings with the time while the puck sleeps"
+        depends on OPENBOT_HOME_FIELD
+        default y
+        help
+            While openbot_home is the face, the clock screen (asleep, or
+            swiped up) shows the face's own rings, dimmer
+            (OPENBOT_HOME_IDLE_GAIN_PCT) and still turning, with the time in
+            the middle in the caption's colour, in place of the stock orb
+            clock's look (its sphere and hour and minute rings). The time is
+            the stock clock's: 12 or 24-hour as set, AM/PM, and the next
+            alarm. Of the stock clock's status row only its warning is kept:
+            nothing is drawn there normally (no Wi-Fi bars, no battery
+            percentage, no charging bolt); while the battery is low (the
+            threshold at which the stock row turns its gauge red) and not
+            charging, a small battery glyph and the percentage show where the
+            stock row sits, in the stock clock's low-battery red, redrawn
+            only when it appears, goes, or the percentage changes. Falling
+            asleep, the rings dim and the time fades in over 1.5 s. Against
+            burn-in the rings, the time and the mark drift round the stock
+            clock's 3 px path, 17 minutes across and 23 down. The rest of the
+            clock screen is unchanged: when it shows, how it wakes, the
+            stopwatch (OPENBOT_HOME_STOPWATCH) and Echo screens a swipe
+            away, alarms ringing over it. Off, or with another face, the
+            stock clock shows. About 84 kB of PSRAM once the face is shown.
+
+    config OPENBOT_HOME_IDLE_GAIN_PCT
+        int "Idle clock: ring brightness (percent of a session's)"
+        depends on OPENBOT_HOME_IDLE_CLOCK
+        default 70
+        range 10 100
+        help
+            The idle clock draws the rings at this share of the alpha they
+            have in a session at rest (OPENBOT_HOME_RING_GAIN_PCT included).
+
+    config OPENBOT_HOME_IDLE_FRAME_MS
+        int "Idle clock: frame period (ms)"
+        depends on OPENBOT_HOME_IDLE_CLOCK
+        default 100
+        range 50 500
+        help
+            How often the idle clock draws while no session is running, on
+            battery and on external power alike (the stock clock's are 200
+            and 100 ms). Swiped up over a live session it keeps the stock
+            200 ms, which leaves the echo canceller its share of the core.
+            The rings turn and
+            the fade-in runs in real time at any period: a frame's step is
+            capped at twice the period, so only a frame more than twice late
+            slows them. At rest the rings move about 1 to 1.7 px a frame at
+            100 ms, which reads as smooth; at 200 ms, 2 to 3.4 px, which
+            steps. A frame draws the rings (about 12 ms at 240 MHz with the
+            rings alone, roughly three times that at the 80 MHz the CPU may
+            drop to asleep) and flushes the boxes their dots cover, about a
+            third of the panel; the time is redrawn only when it changes.
+
+    config OPENBOT_HOME_STOPWATCH
+        bool "Home field: the rings on the stopwatch screen"
+        depends on OPENBOT_HOME_IDLE_CLOCK
+        default y
+        help
+            While openbot_home is the face, the stopwatch screen shows the
+            face's rings in place of the stock orb sphere and seconds ring.
+            Running, the rings turn at a session's speed at full brightness
+            and give a beat each second, a pulse like the speaking animation's
+            that settles in about a quarter of a second; paused or ready they
+            ease to a stop in about half a second and dim to the idle clock's
+            level. The centre keeps the stock text (the time with its smaller
+            centiseconds, and READY, RUNNING, PAUSED or the latest lap under
+            it) in the caption's colour, and the two buttons sit where the
+            stock ones do. Of the status row only the idle clock's low-battery
+            mark is kept. Between the idle clock and the stopwatch the rings
+            carry on, without a redraw. The frame rates are the stock
+            stopwatch's: 10 fps while it counts, 5 while it stands still. With
+            rings too small to leave the buttons clear (R under about 171 px),
+            or with another face, the stock stopwatch shows.
+
+    config OPENBOT_PERSONA
+        bool "Use the OpenBot Bot's persona"
+        default n
+        help
+            Swaps the identity.md prompt block for prompt/openbot-identity.md:
+            the puck's own name ({{name}}) and the rule for handing requests
+            to OpenBot through ask_bot. The device does not register ask_bot
+            until Milestone 2, so on the board this prompt describes a
+            function the model cannot call; in Milestone 1 it is for the
+            routing harness (host/routing_test.py), which adds ask_bot itself.
+
+    config OPENBOT_USER_NAME
+        bool "Remember the person's name"
+        default n
+        help
+            Adds set_user_name and forget_user_name, saves the name in NVS
+            (dgagent/user_name), and adds prompt/obk-user.md, which tells
+            the voice the name or that it does not know it yet. Works with
+            or without OPENBOT_PERSONA. Off, the prompt and the functions
+            are upstream's.
+
+    config OPENBOT_THINK_OVERRIDE
+        bool "Use a different think model"
+        default n
+        help
+            Replaces the think model upstream hard-codes in send_settings()
+            (gpt-5.4-mini) with OPENBOT_THINK_MODEL. Off, the Settings message
+            is upstream's, byte for byte.
+
+    config OPENBOT_THINK_MODEL
+        string "Think model"
+        depends on OPENBOT_THINK_OVERRIDE
+        default "gpt-4.1-mini"
+        help
+            An open_ai think model the Agent API accepts. gpt-4.1-mini is the
+            one that met every bar in the routing test
+            (docs/notes/routing-2026-11-30.md, re-run with "ask OpenBot").
+
+    config OPENBOT_THINK_FALLBACK
+        bool "Fall back to a second think provider"
+        default n
+        help
+            Sends agent.think as a list: the think model first, then this
+            provider, which Deepgram tries when the first errors or times out
+            (each turn starts again from the first). Off, the Settings message
+            is upstream's. The fallback carries the functions too, so Settings
+            grows by about 7 kB on the wire. See main/obk_think.c.
+
+    config OPENBOT_THINK_FALLBACK_TYPE
+        string "Fallback provider type"
+        depends on OPENBOT_THINK_FALLBACK
+        default "anthropic"
+
+    config OPENBOT_THINK_FALLBACK_MODEL
+        string "Fallback model"
+        depends on OPENBOT_THINK_FALLBACK
+        default "claude-haiku-4-5"
+        help
+            A Standard-tier model, like gpt-4.1-mini, so the price per minute
+            does not change.
+
+endmenu
+
+choice UI_DEFAULT_FACE_CHOICE
+    config UI_DEFAULT_FACE_OPENBOT_HOME
+        bool "OpenBot home -- the rings of dots from OpenBot's empty chat"
+        depends on OPENBOT_HOME_FIELD
+endchoice
+
+# The face table appends openbot_home when built.
+config UI_DEFAULT_FACE
+    int
+    default 2 if UI_DEFAULT_FACE_OPENBOT_HOME

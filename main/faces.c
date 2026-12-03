@@ -10,6 +10,7 @@
 #include <stdio.h>
 
 #include "esp_log.h"
+#include "sdkconfig.h"   /* openbot-puck hook */
 
 #include "faces.h"
 
@@ -28,6 +29,10 @@ static const face_t s_faces[] = {
     { "spectrum",
       "a radial audio spectrum analyser, coloured bars fanned around the screen "
       "that jump with the sound; technical looking" },
+#if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
+    { "openbot_home", "OpenBot's home screen: three slowly turning rings of soft dots over a faint "   /* openbot-puck hook */
+      "glow, brightening with the voice" },   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
 };
 
 #define FACE_COUNT (sizeof(s_faces) / sizeof(s_faces[0]))

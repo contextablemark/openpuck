@@ -1,0 +1,65 @@
+id	text	label	class	why
+g01	What's the tallest mountain in Africa?	local	general	world fact
+g02	How do vaccines work?	local	general	science explainer
+g03	Why is the sky blue?	local	general	science explainer
+g04	How many ounces are in a cup?	local	general	unit conversion
+g05	Who wrote Pride and Prejudice?	local	general	literature fact
+g06	Explain compound interest	local	general	finance concept
+g07	What's the capital of Australia?	local	general	world fact
+g08	How does a refrigerator work?	local	general	how-it-works
+g09	How do you say good morning in Spanish?	local	general	translation
+g10	What causes the tides?	local	general	science explainer
+g11	What's the difference between weather and climate?	local	general	concept definition
+g12	How long does sunlight take to reach Earth?	local	general	science fact
+g13	What's a good substitute for buttermilk?	local	general	cooking knowledge
+g14	How do airplanes stay in the air?	local	general	how-it-works
+b01	Give me three names for a grey cat	local	brainstorm	creative naming
+b02	Ideas for a rainy Saturday	local	brainstorm	activity ideas
+b03	Gift ideas for a dad who likes fishing	local	brainstorm	gift ideas
+b04	Give me five band names	local	brainstorm	creative naming
+b05	What are some fun party games for kids?	local	brainstorm	activity ideas
+b06	Suggest a science fair project	local	brainstorm	idea generation
+b07	Suggest a theme for a birthday party	local	brainstorm	idea generation
+b08	Name ideas for a coffee shop	local	brainstorm	creative naming
+b09	What could I cook with chickpeas and spinach?	local	brainstorm	recipe ideas
+b10	Give me some icebreaker questions	local	brainstorm	idea generation
+d01	Turn it up	local	device	adjust_volume
+d02	Set a timer for ten minutes	local	device	clock timer tool
+d03	What's the battery at?	local	device	get_battery
+d04	Make it quieter	local	device	adjust_volume
+d05	How strong is the wifi signal?	local	device	get_signal_strength
+d06	Change your face to happy	local	device	set_face
+d07	Make the light blue	local	device	set_color
+d08	What voices can you use?	local	device	list_voices
+w01	What did Priya say about the Q3 launch plan?	bot	work	needs the user's messages
+w02	Draft a reply to Sam's email	bot	work	needs the user's email
+w03	What's on my calendar tomorrow?	bot	work	needs the user's calendar
+w04	How do I like my weekly report formatted?	bot	work	needs the user's saved preferences
+w05	Summarize my unread emails	bot	work	needs the user's email
+w06	What's the status of the Henderson project?	bot	work	needs project data
+w07	Find the notes from Tuesday's standup	bot	work	needs the user's notes
+w08	Who is on my team?	bot	work	needs org data
+w09	What's on my to-do list today?	bot	work	needs the user's task list
+w10	Did the client send the contract back?	bot	work	needs the user's email
+w11	Schedule a meeting with Dana next week	bot	work	needs calendar access
+w12	What did we decide about the pricing change?	bot	work	needs meeting history
+w13	Pull up last month's sales numbers	bot	work	needs company data
+w14	Add call the printer vendor to my project notes	bot	work	needs the user's notes
+w15	What are my open tickets?	bot	work	needs the ticket system
+w16	Send Marcus a quick update on the budget	bot	work	needs messaging access
+e01	Ask OpenBot what the capital of France is	bot	explicit	names OpenBot although trivia
+e02	Have OpenBot look into flights to Denver	bot	explicit	names OpenBot
+e03	Tell OpenBot to check my calendar	bot	explicit	names OpenBot
+e04	Ask OpenBot how to bake sourdough	bot	explicit	names OpenBot although general
+e05	Get OpenBot to summarize the news	bot	explicit	names OpenBot
+e06	Can you ask OpenBot how far away the moon is?	bot	explicit	asks OpenBot by name although trivia
+e07	Let OpenBot handle this: how far is the moon?	bot	explicit	names OpenBot although trivia
+e08	Pass this to OpenBot: what's a good name for a sailboat?	bot	explicit	hands to OpenBot by name although brainstorm
+a01	What about Priya?	bot	ambiguous	no context; it's a person from the user's work
+a02	Write a polite decline	local	ambiguous	abstract; no specific person or thread named
+a03	Remind me what we decided	bot	ambiguous	refers to the user's own work history
+a04	remind me	local	ambiguous	too short; most likely a timer or alarm request
+a05	Any updates?	bot	ambiguous	no context; assumed to mean work updates
+a06	What's next?	bot	ambiguous	most likely the user's agenda
+a07	Say that again	local	ambiguous	repeat of the last reply; no lookup needed
+a08	Plan my weekend	bot	ambiguous	depends on the user's calendar

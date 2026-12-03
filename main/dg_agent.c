@@ -33,6 +33,12 @@
 #include "session_ctl.h"
 #include "ui.h"
 #include "voices.h"
+#if CONFIG_OPENBOT_THINK_FALLBACK /* openbot-puck hook */
+#include "obk_think.h" /* openbot-puck hook */
+#endif /* openbot-puck hook */
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+#include "obk_user.h" /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
 static const char *TAG = "dg_agent";
 
@@ -1888,6 +1894,13 @@ static void handle_function_call(const cJSON *root)
 
         char content[128];
 
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+        if (obk_user_tool(name->valuestring, fn, content, sizeof(content))) { /* openbot-puck hook */
+            send_function_response(id->valuestring, name->valuestring, content); /* openbot-puck hook */
+            continue; /* openbot-puck hook */
+        } /* openbot-puck hook */
+#endif /* openbot-puck hook */
+
 #if CONFIG_CLOCK
         if (clock_tool(name->valuestring, fn, id->valuestring)) {
             continue;
@@ -2540,7 +2553,11 @@ static esp_err_t send_settings(void)
     cJSON *think = cJSON_AddObjectToObject(agent, "think");
     cJSON *think_provider = cJSON_AddObjectToObject(think, "provider");
     cJSON_AddStringToObject(think_provider, "type", "open_ai");
+#if CONFIG_OPENBOT_THINK_OVERRIDE /* openbot-puck hook */
+    cJSON_AddStringToObject(think_provider, "model", CONFIG_OPENBOT_THINK_MODEL); /* openbot-puck hook */
+#else /* openbot-puck hook */
     cJSON_AddStringToObject(think_provider, "model", "gpt-5.4-mini");
+#endif /* openbot-puck hook */
 
     /*
      * The persona, assembled from the blocks in main/prompt. Built in PSRAM and freed
@@ -2850,6 +2867,9 @@ static esp_err_t send_settings(void)
     cJSON_AddStringToObject(reset_nparams, "type", "object");
     cJSON_AddObjectToObject(reset_nparams, "properties");
     cJSON_AddItemToArray(functions, reset_name);
+#if CONFIG_OPENBOT_USER_NAME /* openbot-puck hook */
+    obk_user_add_functions(functions); /* openbot-puck hook */
+#endif /* openbot-puck hook */
 
     cJSON *new_conv = cJSON_CreateObject();
     cJSON_AddStringToObject(new_conv, "name", "new_conversation");
@@ -3011,6 +3031,12 @@ static esp_err_t send_settings(void)
         }
     }
 
+#if CONFIG_OPENBOT_THINK_FALLBACK /* openbot-puck hook */
+    if (!obk_think_add_fallback(agent, CONFIG_OPENBOT_THINK_FALLBACK_TYPE, /* openbot-puck hook */
+                                CONFIG_OPENBOT_THINK_FALLBACK_MODEL)) { /* openbot-puck hook */
+        ESP_LOGW(TAG, "think fallback not added; one provider this session"); /* openbot-puck hook */
+    } /* openbot-puck hook */
+#endif /* openbot-puck hook */
     esp_err_t err = send_json(root, "Settings");
     cJSON_Delete(root);
     return err;
@@ -3128,6 +3154,10 @@ static void handle_json(const char *json, int len)
             if (s_cb.on_conversation_text) {
                 s_cb.on_conversation_text(role->valuestring, content->valuestring, s_cb.ctx);
             }
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+            extern void obk_home_caption_text(const char *role, const char *content);   /* openbot-puck hook */
+            obk_home_caption_text(role->valuestring, content->valuestring);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
         }
 
     } else if (strcmp(t, "UserStartedSpeaking") == 0) {
