@@ -124,6 +124,7 @@ typedef struct {
     int cx, cy;
     uint32_t rgb;
     double opa;
+    unsigned char ink_ch; /* placed by this character's ink rows; 0: the first */
 } tline_t;
 
 static void ink_rows_of(const lv_font_t *f, unsigned char ch, int *top, int *bottom)
@@ -257,6 +258,55 @@ static int mark_ref(int dx, int dy, double opa, tline_t *line)
     return 1;
 }
 
+/* Line l's glyphs, 4 bpp coverage in float, over s_exp; ink grows to their box. */
+static void tline_blend(const tline_t *l, lv_area_t *ink)
+{
+    const lv_font_fmt_txt_dsc_t *fd = l->f->dsc;
+    int width = 0, chars = 0;
+    for (const char *p = l->s; *p; p++) {
+        lv_font_glyph_dsc_t g;
+        if (lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+            width += g.adv_w;
+            chars++;
+        }
+    }
+    width += chars > 0 ? l->space * (chars - 1) : 0;
+    int top, bottom;
+    ink_rows_of(l->f, l->ink_ch ? l->ink_ch : (unsigned char)l->s[0], &top, &bottom);
+    int x = l->cx - width / 2;
+    const int y_line = l->cy - (top + bottom) / 2;
+    const double C[3] = { ((l->rgb >> 16) & 0xFF) * 31.0 / 255.0, ((l->rgb >> 8) & 0xFF) * 63.0 / 255.0,
+                          (l->rgb & 0xFF) * 31.0 / 255.0 };
+    for (const char *p = l->s; *p; p++) {
+        lv_font_glyph_dsc_t g;
+        if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
+            continue;
+        }
+        const uint8_t *bits = &fd->glyph_bitmap[fd->glyph_dsc[g.gid.index].bitmap_index];
+        const int gx = x + g.ofs_x, gy = y_line + (l->f->line_height - l->f->base_line) - g.box_h - g.ofs_y;
+        for (int r = 0; r < g.box_h; r++) {
+            for (int c = 0; c < g.box_w; c++) {
+                const int bit = r * g.box_w + c;
+                const int a4 = (bit & 1) ? bits[bit >> 1] & 0x0F : bits[bit >> 1] >> 4;
+                const int px = gx + c, py = gy + r;
+                if (a4 == 0 || px < 0 || py < 0 || px >= 466 || py >= 466) {
+                    continue;
+                }
+                ink->x1 = px < ink->x1 ? px : ink->x1;
+                ink->y1 = py < ink->y1 ? py : ink->y1;
+                ink->x2 = px > ink->x2 ? px : ink->x2;
+                ink->y2 = py > ink->y2 ? py : ink->y2;
+                const double a = a4 / 15.0 * l->opa / 255.0;
+                float *e = &s_exp[(py * 466 + px) * 3];
+                for (int ch = 0; ch < 3; ch++) {
+                    e[ch] = (float)(e[ch] + (C[ch] - e[ch]) * a);
+                }
+            }
+        }
+        x += g.adv_w + l->space;
+    }
+}
+
 /*
  * The canvas against the field with w's text laid over it in float: the
  * worst RGB565 channel error anywhere, and the ink's box (the pixels any
@@ -277,54 +327,10 @@ static double text_vs_ref(lv_obj_t *canvas, const idle_want_t *w, int dx, int dy
     *ink = (lv_area_t){ 466, 466, -1, -1 };
     *mark_ink = (lv_area_t){ 466, 466, -1, -1 };
     for (int i = 0; i < n; i++) {
-        const tline_t *l = &ls[i];
         if (i == n_time) {
             ink = mark_ink; /* the percentage's ink is the mark's */
         }
-        const lv_font_fmt_txt_dsc_t *fd = l->f->dsc;
-        int width = 0, chars = 0;
-        for (const char *p = l->s; *p; p++) {
-            lv_font_glyph_dsc_t g;
-            if (lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
-                width += g.adv_w;
-                chars++;
-            }
-        }
-        width += chars > 0 ? l->space * (chars - 1) : 0;
-        int top, bottom;
-        ink_rows_of(l->f, (unsigned char)l->s[0], &top, &bottom);
-        int x = l->cx - width / 2;
-        const int y_line = l->cy - (top + bottom) / 2;
-        const double C[3] = { ((l->rgb >> 16) & 0xFF) * 31.0 / 255.0, ((l->rgb >> 8) & 0xFF) * 63.0 / 255.0,
-                              (l->rgb & 0xFF) * 31.0 / 255.0 };
-        for (const char *p = l->s; *p; p++) {
-            lv_font_glyph_dsc_t g;
-            if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
-                continue;
-            }
-            const uint8_t *bits = &fd->glyph_bitmap[fd->glyph_dsc[g.gid.index].bitmap_index];
-            const int gx = x + g.ofs_x, gy = y_line + (l->f->line_height - l->f->base_line) - g.box_h - g.ofs_y;
-            for (int r = 0; r < g.box_h; r++) {
-                for (int c = 0; c < g.box_w; c++) {
-                    const int bit = r * g.box_w + c;
-                    const int a4 = (bit & 1) ? bits[bit >> 1] & 0x0F : bits[bit >> 1] >> 4;
-                    const int px = gx + c, py = gy + r;
-                    if (a4 == 0 || px < 0 || py < 0 || px >= 466 || py >= 466) {
-                        continue;
-                    }
-                    ink->x1 = px < ink->x1 ? px : ink->x1;
-                    ink->y1 = py < ink->y1 ? py : ink->y1;
-                    ink->x2 = px > ink->x2 ? px : ink->x2;
-                    ink->y2 = py > ink->y2 ? py : ink->y2;
-                    const double a = a4 / 15.0 * l->opa / 255.0;
-                    float *e = &s_exp[(py * 466 + px) * 3];
-                    for (int ch = 0; ch < 3; ch++) {
-                        e[ch] = (float)(e[ch] + (C[ch] - e[ch]) * a);
-                    }
-                }
-            }
-            x += g.adv_w + l->space;
-        }
+        tline_blend(&ls[i], ink);
     }
     const uint16_t *dev = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
     double worst = 0;

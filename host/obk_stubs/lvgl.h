@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 typedef struct lv_obj_t lv_obj_t;
+typedef struct lv_layer_t lv_layer_t; /* only named, by ui_panel.h */
 typedef struct { int32_t x1, y1, x2, y2; } lv_area_t;
 typedef struct {
     struct { uint32_t w, h, stride; } header;

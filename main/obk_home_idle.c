@@ -49,6 +49,7 @@
 
 #include "obk_home_raster.h"
 #include "panel_geom.h"
+#include "sdkconfig.h"
 #include "ui_fonts.h"
 #include "ui_scale.h"
 
@@ -66,7 +67,11 @@
 #define SAVE_W PX(300)
 #define SAVE_H PX(128)
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+#define LINES 4 /* the stopwatch's digits, centiseconds, line and lap */
+#else
 #define LINES 3
+#endif
 
 /* The low-battery mark: the stock status row's battery (ui_clock.c), in its
  * low-battery red. */
@@ -88,6 +93,24 @@
 #define MARK_W PX(120)
 #define MARK_H PX(28)
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+/* The stopwatch's column and buttons, ui_clock.c's: the digits' centre and
+ * the line's under the panel's, the buttons' centres and radius. The line is
+ * FONT_PANEL_S, as the alarm line is, with the stock line's letter spacing,
+ * and "LAP n" and its time either side of a dot. */
+#define SW_TIME_DY PX(-10)
+#define SW_LINE_DY PX(29)
+#define SW_LINE_SPACE PX(2)
+#define SW_LAP_GAP PX(18)
+#define SW_DOT_R PXF(1.5f)
+#define SW_BTN_DX PX(35)
+#define SW_BTN_DY PX(143)
+#define SW_BTN_R PXF(25.0f)
+/* The buttons' copy-aside: both discs and a pixel round them (about 122 x 52). */
+#define BTN_W PX(140)
+#define BTN_H PX(60)
+#endif
+
 typedef struct {
     int16_t x0, y0, x1, y1;
 } box_t;
@@ -95,6 +118,10 @@ typedef struct {
 /* What a frame shows. Zeroed before it is filled, so two compare whole. */
 typedef struct {
     char digits[8], ampm[4], next[32];
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    bool sw; /* the stopwatch's centre, in place of the three above */
+    char big[12], small[8], line[12], lap[16];
+#endif
     uint32_t ink, hint;
     uint8_t opa;
     int16_t dx, dy;
@@ -124,6 +151,22 @@ static bool mark_eq(const mark_t *a, const mark_t *b)
     return a->on == b->on && a->pct == b->pct && a->opa == b->opa && a->dx == b->dx && a->dy == b->dy;
 }
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+/* What the stopwatch's buttons show. Compared field by field, as the mark. */
+typedef struct {
+    bool on, running;
+    uint32_t lbg, link, rbg, rink;
+    uint8_t opa;
+    int16_t dx, dy;
+} btn_t;
+
+static bool btn_eq(const btn_t *a, const btn_t *b)
+{
+    return a->on == b->on && a->running == b->running && a->lbg == b->lbg && a->link == b->link &&
+           a->rbg == b->rbg && a->rink == b->rink && a->opa == b->opa && a->dx == b->dx && a->dy == b->dy;
+}
+#endif
+
 /* PSRAM, with the pixels: the two texts are 120 bytes internal RAM need not
  * hold. */
 typedef struct {
@@ -131,6 +174,10 @@ typedef struct {
     shown_t shown; /* on the canvas, over s_box, while s_drawn */
     mark_t mwant, mshown; /* the same for the mark, over s_mbox, while s_mdrawn */
     uint16_t msave[MARK_W * MARK_H];
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    btn_t bwant, bshown; /* the same for the stopwatch's buttons, over s_bbox, while s_bdrawn */
+    uint16_t bsave[BTN_W * BTN_H];
+#endif
     uint16_t save[]; /* SAVE_W x SAVE_H */
 } idle_t;
 
@@ -144,6 +191,11 @@ static box_t s_inv;    /* this frame's box to invalidate; empty x0 > x1 */
 static bool s_mdrawn;  /* the same three for the mark */
 static box_t s_mbox;
 static box_t s_minv;
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+static bool s_bdrawn;  /* and for the stopwatch's buttons */
+static box_t s_bbox;
+static box_t s_binv;
+#endif
 static int64_t s_t0;
 static obk_home_idle_stats_t s_st;
 
@@ -190,12 +242,17 @@ static void ink_rows(const lv_font_t *f, unsigned char ch, int *top, int *bottom
 
 /* A line centred on cx with its first character's ink centred on cy, as
  * ui_paint_text(..., by_ink = true, ...) places it. */
-static void place(line_t *l, int cx, int cy)
+static void place_by(line_t *l, int cx, int cy, unsigned char ch)
 {
     int top, bottom;
-    ink_rows(l->f, (unsigned char)l->s[0], &top, &bottom);
+    ink_rows(l->f, ch, &top, &bottom);
     l->pen_x = cx - text_width(l->f, l->s, l->space) / 2;
     l->top = cy - (top + bottom) / 2;
+}
+
+static void place(line_t *l, int cx, int cy)
+{
+    place_by(l, cx, cy, (unsigned char)l->s[0]);
 }
 
 static void set_col(line_t *l, uint32_t rgb, uint8_t opa)
@@ -213,9 +270,62 @@ static inline void glyph_at(const line_t *l, const lv_font_glyph_dsc_t *g, int x
     *gy = l->top + (l->f->line_height - l->f->base_line) - g->box_h - g->ofs_y;
 }
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+/* The stopwatch's lines, placed (and, with a lap, the dot between "LAP n"
+ * and its time); returns how many. The digits and the centiseconds are each
+ * placed by the ink of a '0', so the two share the digits' ink bottom as
+ * ui_clock.c means them to. */
+static int layout_sw(const shown_t *k, line_t out[LINES], float *dot_x, float *dot_y)
+{
+    const int cx = s_w / 2 + k->dx, cy = s_h / 2 + k->dy;
+    const int wb = text_width(FONT_CLOCK_DIGITS, k->big, 0);
+    const int ws = k->small[0] ? text_width(FONT_PANEL_M, k->small, 0) : 0;
+    const int x0 = cx - (wb + ws) / 2, time_cy = cy + SW_TIME_DY;
+    int bt, bb, st, sb;
+    ink_rows(FONT_CLOCK_DIGITS, '0', &bt, &bb);
+    ink_rows(FONT_PANEL_M, '0', &st, &sb);
+    const int ink_bottom = time_cy + (bb - bt) / 2, small_cy = ink_bottom - (sb - st) / 2;
+    int n = 0;
+    out[n] = (line_t){ .f = FONT_CLOCK_DIGITS, .s = k->big };
+    set_col(&out[n], k->ink, k->opa);
+    place_by(&out[n++], x0 + wb / 2, time_cy, '0');
+    if (k->small[0]) {
+        out[n] = (line_t){ .f = FONT_PANEL_M, .s = k->small };
+        set_col(&out[n], k->ink, k->opa);
+        place_by(&out[n++], x0 + wb + ws / 2, small_cy, '0');
+    }
+    const int line_cy = cy + SW_LINE_DY;
+    *dot_x = -1.0f;
+    if (k->lap[0]) {
+        const int wl = text_width(FONT_PANEL_S, k->line, SW_LINE_SPACE);
+        const int wr = text_width(FONT_PANEL_S, k->lap, SW_LINE_SPACE);
+        const int lx0 = cx - (wl + SW_LAP_GAP + wr) / 2;
+        out[n] = (line_t){ .f = FONT_PANEL_S, .s = k->line, .space = SW_LINE_SPACE };
+        set_col(&out[n], k->hint, k->opa);
+        place(&out[n++], lx0 + wl / 2, line_cy);
+        out[n] = (line_t){ .f = FONT_PANEL_S, .s = k->lap, .space = SW_LINE_SPACE };
+        set_col(&out[n], k->hint, k->opa);
+        place(&out[n++], lx0 + wl + SW_LAP_GAP + wr / 2, line_cy);
+        *dot_x = (float)(lx0 + wl + SW_LAP_GAP / 2);
+        *dot_y = (float)line_cy + 0.5f;
+    } else if (k->line[0]) {
+        out[n] = (line_t){ .f = FONT_PANEL_S, .s = k->line, .space = SW_LINE_SPACE };
+        set_col(&out[n], k->hint, k->opa);
+        place(&out[n++], cx, line_cy);
+    }
+    return n;
+}
+#endif
+
 /* k's lines, placed; returns how many. */
 static int layout(const shown_t *k, line_t out[LINES])
 {
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    if (k->sw) {
+        float dx, dy;
+        return layout_sw(k, out, &dx, &dy);
+    }
+#endif
     const int cx = s_w / 2 + k->dx, cy = s_h / 2 + k->dy;
     const bool h12 = k->ampm[0] != '\0';
     const int col_h = h12 ? TIME_H + TIME_GAP + AMPM_H : TIME_H;
@@ -478,6 +588,183 @@ static uint32_t mark_draw(uint16_t *px, int32_t stride, const mark_t *m, const m
     return n;
 }
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+/* ---------------- the stopwatch's buttons ---------------- */
+
+/* Distance from p to the segment a-b. */
+static float seg_dist(float px, float py, float ax, float ay, float bx, float by)
+{
+    const float vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
+    float t = (vx * wx + vy * wy) / (vx * vx + vy * vy);
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    const float ex = wx - vx * t, ey = wy - vy * t;
+    return sqrtf(ex * ex + ey * ey);
+}
+
+/* Signed distance to the triangle a, b, c (inside negative). */
+static float tri_sdf(float px, float py, const float t[6])
+{
+    float d = 1e9f, s = 1.0f;
+    for (int i = 0, j = 2; i < 3; j = i++) {
+        const float ax = t[i * 2], ay = t[i * 2 + 1], bx = t[j * 2], by = t[j * 2 + 1];
+        d = fminf(d, seg_dist(px, py, ax, ay, bx, by));
+        /* A crossing test for inside. */
+        if (((ay > py) != (by > py)) && (px < (bx - ax) * (py - ay) / (by - ay) + ax)) {
+            s = -s;
+        }
+    }
+    return s * d;
+}
+
+/*
+ * Signed distance from (x, y), relative to a button's centre, to its icon:
+ * ui_panel.c's strokes for the stopwatch (3 px lines with round ends, the
+ * reset arrow's arc, the filled play triangle), as shapes, so the icon is
+ * drawn into the canvas straight, as the text is. LVGL's angles: 0 at three
+ * o'clock, clockwise.
+ */
+static float icon_sdf(float x, float y, int which)
+{
+    const float hw = PXF(1.5f); /* half of the strokes' 3 px */
+    float d = 1e9f;
+    switch (which) {
+    case 0: /* the lap flag */
+        d = fminf(d, seg_dist(x, y, PXF(-6), PXF(-9), PXF(-6), PXF(9)));
+        d = fminf(d, seg_dist(x, y, PXF(-6), PXF(-8), PXF(7), PXF(-4)));
+        d = fminf(d, seg_dist(x, y, PXF(7), PXF(-4), PXF(-6), PXF(0)));
+        return d - hw;
+    case 1: { /* reset: an arc of radius 8 from 270 round to 180, its head at the end */
+        const float r = PXF(8);
+        float a = atan2f(y, x) * (180.0f / 3.14159265f);
+        a = a < 0.0f ? a + 360.0f : a;
+        const float from_start = fmodf(a - 270.0f + 360.0f, 360.0f);
+        if (from_start <= 270.0f) {
+            d = fabsf(sqrtf(x * x + y * y) - r);
+        } else {
+            d = fminf(sqrtf(x * x + (y + r) * (y + r)), sqrtf((x + r) * (x + r) + y * y));
+        }
+        d = fminf(d, seg_dist(x, y, -r, 0.0f, PXF(-11), PXF(-4)));
+        d = fminf(d, seg_dist(x, y, -r, 0.0f, PXF(-4), PXF(-3)));
+        return d - hw;
+    }
+    case 2: { /* play, filled */
+        const float t[6] = { PXF(-5), PXF(-8), PXF(-5), PXF(8), PXF(8), PXF(0) };
+        return tri_sdf(x, y, t);
+    }
+    default: /* pause */
+        d = fminf(d, seg_dist(x, y, PXF(-4), PXF(-7), PXF(-4), PXF(7)));
+        d = fminf(d, seg_dist(x, y, PXF(4), PXF(-7), PXF(4), PXF(7)));
+        return d - hw;
+    }
+}
+
+static void btn_centres(const btn_t *b, float *lx, float *rx, float *y)
+{
+    const float cx = (float)(s_w / 2 + b->dx), cy = (float)(s_h / 2 + b->dy);
+    *lx = cx - SW_BTN_DX;
+    *rx = cx + SW_BTN_DX;
+    *y = cy + SW_BTN_DY;
+}
+
+static bool btn_cover(const btn_t *b, box_t *out)
+{
+    float lx, rx, y;
+    btn_centres(b, &lx, &rx, &y);
+    int x0 = (int)floorf(lx - SW_BTN_R) - 1, y0 = (int)floorf(y - SW_BTN_R) - 1;
+    int x1 = (int)ceilf(rx + SW_BTN_R) + 1, y1 = (int)ceilf(y + SW_BTN_R) + 1;
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > s_w - 1 ? s_w - 1 : x1;
+    y1 = y1 > s_h - 1 ? s_h - 1 : y1;
+    x1 = x1 - x0 + 1 > BTN_W ? x0 + BTN_W - 1 : x1;
+    y1 = y1 - y0 + 1 > BTN_H ? y0 + BTN_H - 1 : y1;
+    *out = (box_t){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
+    return x0 <= x1 && y0 <= y1;
+}
+
+/* An anti-aliased disc at (x, y), inside clip only. Returns the pixels written. */
+static uint32_t disc_draw(uint16_t *px, int32_t stride, const box_t *clip, float x, float y, float r, uint32_t rgb,
+                          uint8_t opa)
+{
+    uint32_t n = 0;
+    for (int yy = (int)floorf(y - r) - 1; yy <= (int)ceilf(y + r) + 1; yy++) {
+        for (int xx = (int)floorf(x - r) - 1; xx <= (int)ceilf(x + r) + 1; xx++) {
+            if (xx < clip->x0 || xx > clip->x1 || yy < clip->y0 || yy > clip->y1) {
+                continue;
+            }
+            const float dx = (float)xx + 0.5f - x, dy = (float)yy + 0.5f - y;
+            const float c = panel_coverage(sqrtf(dx * dx + dy * dy) - r);
+            const uint32_t a8 = c <= 0.0f ? 0 : c >= 1.0f ? 255 : (uint32_t)(c * 255.0f + 0.5f);
+            const uint32_t a = (a8 * opa + 127) / 255;
+            if (a > 0) {
+                uint16_t *o = &px[(size_t)yy * stride + xx];
+                *o = blend565(*o, rgb, a);
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+/* An icon (icon_sdf's which) centred on (x, y), inside clip only. */
+static uint32_t icon_draw(uint16_t *px, int32_t stride, const box_t *clip, float x, float y, int which, uint32_t rgb,
+                          uint8_t opa)
+{
+    uint32_t n = 0;
+    const int reach = PX(14);
+    for (int yy = (int)floorf(y) - reach; yy <= (int)ceilf(y) + reach; yy++) {
+        for (int xx = (int)floorf(x) - reach; xx <= (int)ceilf(x) + reach; xx++) {
+            if (xx < clip->x0 || xx > clip->x1 || yy < clip->y0 || yy > clip->y1) {
+                continue;
+            }
+            const float c = panel_coverage(icon_sdf((float)xx + 0.5f - x, (float)yy + 0.5f - y, which));
+            const uint32_t a8 = c <= 0.0f ? 0 : c >= 1.0f ? 255 : (uint32_t)(c * 255.0f + 0.5f);
+            const uint32_t a = (a8 * opa + 127) / 255;
+            if (a > 0) {
+                uint16_t *o = &px[(size_t)yy * stride + xx];
+                *o = blend565(*o, rgb, a);
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+/* The two buttons, as ui_clock.c's stopwatch draws them: the dark one on the
+ * left (the flag while running, else reset), the white one on the right
+ * (pause while running, else play). */
+static uint32_t btn_draw(uint16_t *px, int32_t stride, const btn_t *b, const box_t *clip)
+{
+    float lx, rx, y;
+    btn_centres(b, &lx, &rx, &y);
+    uint32_t n = disc_draw(px, stride, clip, lx, y, SW_BTN_R, b->lbg, b->opa);
+    n += disc_draw(px, stride, clip, rx, y, SW_BTN_R, b->rbg, b->opa);
+    n += icon_draw(px, stride, clip, lx, y, b->running ? 0 : 1, b->link, b->opa);
+    n += icon_draw(px, stride, clip, rx, y, b->running ? 3 : 2, b->rink, b->opa);
+    return n;
+}
+
+bool obk_home_sw_fits(void)
+{
+    /* The buttons' far edges, a pixel for the coverage ramp, and the drift's
+     * 3 px each way (the rings' fractional, the buttons' whole). */
+    const float reach = sqrtf((float)(SW_BTN_DX * SW_BTN_DX + SW_BTN_DY * SW_BTN_DY)) + SW_BTN_R + 1.0f +
+                        PXF(3.0f) * 1.41421356f;
+    return reach < obk_home_clear_radius();
+}
+
+bool obk_home_idle_buttons_box(lv_area_t *a)
+{
+    if (!s_bdrawn) {
+        return false;
+    }
+    if (a != NULL) {
+        *a = (lv_area_t){ s_bbox.x0, s_bbox.y0, s_bbox.x1, s_bbox.y1 };
+    }
+    return true;
+}
+#endif
+
 /* ---------------- the face's side ---------------- */
 
 esp_err_t obk_home_idle_text_init(int w, int h)
@@ -505,6 +792,13 @@ void obk_home_idle_text_reset(void)
     }
     s_inv = (box_t){ 1, 0, 0, -1 };
     s_minv = (box_t){ 1, 0, 0, -1 };
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    s_bdrawn = false;
+    if (s_i != NULL) {
+        memset(&s_i->bwant, 0, sizeof s_i->bwant);
+    }
+    s_binv = (box_t){ 1, 0, 0, -1 };
+#endif
 }
 
 bool obk_home_idle_text_box(lv_area_t *a)
@@ -534,15 +828,38 @@ void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t)
     s_t0 = esp_timer_get_time();
     s_inv = (box_t){ 1, 0, 0, -1 };
     s_minv = (box_t){ 1, 0, 0, -1 };
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    s_binv = (box_t){ 1, 0, 0, -1 };
+#endif
     s_st = (obk_home_idle_stats_t){ 0 };
     if (s_i == NULL) {
         return;
     }
     memset(&s_i->want, 0, sizeof s_i->want);
     memset(&s_i->mwant, 0, sizeof s_i->mwant);
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    memset(&s_i->bwant, 0, sizeof s_i->bwant);
+#endif
     if (t == NULL) {
         return;
     }
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    if (t->sw != NULL) {
+        const obk_home_sw_view_t *v = t->sw;
+        s_i->want.sw = true;
+        strlcpy(s_i->want.big, v->big ? v->big : "", sizeof s_i->want.big);
+        strlcpy(s_i->want.small, v->small ? v->small : "", sizeof s_i->want.small);
+        strlcpy(s_i->want.line, v->line ? v->line : "", sizeof s_i->want.line);
+        strlcpy(s_i->want.lap, v->lap ? v->lap : "", sizeof s_i->want.lap);
+        if (t->opa > 0) {
+            s_i->bwant = (btn_t){ .on = true, .running = v->running, .lbg = v->left_bg & 0xFFFFFFu,
+                                  .link = v->left_ink & 0xFFFFFFu, .rbg = v->right_bg & 0xFFFFFFu,
+                                  .rink = v->right_ink & 0xFFFFFFu, .opa = t->opa, .dx = (int16_t)t->dx,
+                                  .dy = (int16_t)t->dy };
+        }
+    } else
+#endif
+    {
     const int hh = ((t->hh % 24) + 24) % 24, mm = ((t->mm % 60) + 60) % 60;
     if (t->h12) {
         snprintf(s_i->want.digits, sizeof s_i->want.digits, "%d:%02d", (hh % 12) ? hh % 12 : 12, mm);
@@ -552,6 +869,7 @@ void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t)
     }
     if (t->next != NULL) {
         strlcpy(s_i->want.next, t->next, sizeof s_i->want.next);
+    }
     }
     s_i->want.ink = t->ink & 0xFFFFFFu;
     s_i->want.hint = t->hint & 0xFFFFFFu;
@@ -581,6 +899,13 @@ void obk_home_idle_text_before(lv_obj_t *canvas, const obk_home_idle_text_t *t)
         inv_add(&s_minv, &s_mbox);
         s_mdrawn = false;
     }
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    if (s_bdrawn && !btn_eq(&s_i->bwant, &s_i->bshown)) {
+        s_st.px += restore_rows(s_i->bsave, px, stride, &s_bbox, 0, s_h - 1);
+        inv_add(&s_binv, &s_bbox);
+        s_bdrawn = false;
+    }
+#endif
 }
 
 /* A box drawn over the field whose rows the field redrew (the glow's stripe,
@@ -623,15 +948,36 @@ void obk_home_idle_text_after(lv_obj_t *canvas)
     if (s_mdrawn && redrawn_under(s_i->msave, px, stride, &s_mbox, &s_minv)) {
         s_mdrawn = false;
     }
-    if (!s_drawn && s_i->want.opa > 0 && s_i->want.digits[0] != '\0') {
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    if (s_bdrawn && redrawn_under(s_i->bsave, px, stride, &s_bbox, &s_binv)) {
+        s_bdrawn = false;
+    }
+    const bool has_text = s_i->want.sw ? s_i->want.big[0] != '\0' : s_i->want.digits[0] != '\0';
+#else
+    const bool has_text = s_i->want.digits[0] != '\0';
+#endif
+    if (!s_drawn && s_i->want.opa > 0 && has_text) {
         line_t ls[LINES];
+        float dot_x = -1.0f, dot_y = 0.0f;
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+        const int n = s_i->want.sw ? layout_sw(&s_i->want, ls, &dot_x, &dot_y) : layout(&s_i->want, ls);
+#else
         const int n = layout(&s_i->want, ls);
+#endif
         box_t b;
         if (cover(ls, n, &b)) {
             save_box(s_i->save, px, stride, &b);
             for (int i = 0; i < n; i++) {
                 s_st.px += draw_line(px, stride, &ls[i], &b);
             }
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+            if (dot_x >= 0.0f) {
+                s_st.px += disc_draw(px, stride, &b, dot_x, dot_y, SW_DOT_R, s_i->want.hint, s_i->want.opa);
+            }
+#else
+            (void)dot_x;
+            (void)dot_y;
+#endif
             s_box = b;
             s_i->shown = s_i->want;
             s_drawn = true;
@@ -651,9 +997,25 @@ void obk_home_idle_text_after(lv_obj_t *canvas)
             inv_add(&s_minv, &b);
         }
     }
-    /* Each its own area: the two are a hundred rows apart. */
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    if (!s_bdrawn && s_i->bwant.on) {
+        box_t b;
+        if (btn_cover(&s_i->bwant, &b)) {
+            save_box(s_i->bsave, px, stride, &b);
+            s_st.px += btn_draw(px, stride, &s_i->bwant, &b);
+            s_bbox = b;
+            s_i->bshown = s_i->bwant;
+            s_bdrawn = true;
+            inv_add(&s_binv, &b);
+        }
+    }
+#endif
+    /* Each its own area: they are a hundred rows apart. */
     invalidate(canvas, &s_inv);
     invalidate(canvas, &s_minv);
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    invalidate(canvas, &s_binv);
+#endif
     s_st.us = (uint32_t)(esp_timer_get_time() - s_t0);
 }
 

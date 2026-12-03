@@ -36,6 +36,7 @@
 
 #include "esp_err.h"
 #include "lvgl.h"
+#include "sdkconfig.h"
 #include "ui_clock.h"
 
 /* ---- hooks into ui.c (each tagged "openbot-puck hook" there) ---- */
@@ -58,6 +59,35 @@ void obk_home_idle_owner(bool up, bool was_taken);
 
 /* ---- the time (this file), the face's side ---- */
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+/*
+ * The stopwatch screen's centre and buttons, drawn by this layer in place of
+ * the time while openbot_home is the face (face_obk_home.c's
+ * obk_home_sw_frame). The layout is ui_clock.c's stopwatch: the digits with
+ * their smaller centiseconds on one ink bottom, the state or the latest lap
+ * under them, and its two round buttons in its places, so its hit test still
+ * finds them. Strings are copied; the caller's need only last the call.
+ */
+typedef struct {
+    const char *big, *small;  /* sw_fmt()'s: "12:34" and ".56", or "1:02:03" and "" */
+    const char *line;         /* "READY", "RUNNING", "PAUSED", or "LAP n" with a lap */
+    const char *lap;          /* that lap's time, "11:53.36"; NULL for none */
+    bool running;             /* the icons: flag and pause, else reset and play */
+    uint32_t left_bg, left_ink;    /* the dark button and its icon, 0xRRGGBB (pressed shade */
+    uint32_t right_bg, right_ink;  /* already applied); the white one and its icon */
+} obk_home_sw_view_t;
+
+/* Whether the stopwatch's buttons, at their stock places and on the drift,
+ * keep inside the rings' clear radius: false with the rings drawn small
+ * (OPENBOT_HOME_R_PX under about 171), when the face leaves the stopwatch
+ * to the stock painter. */
+bool obk_home_sw_fits(void);
+
+/* The box the buttons cover on the canvas, inclusive; false when they are
+ * not up. */
+bool obk_home_idle_buttons_box(lv_area_t *a);
+#endif
+
 typedef struct {
     int hh, mm;        /* local, 24-hour */
     bool h12;          /* "2:38" + "PM" rather than "14:38", as the stock clock */
@@ -68,6 +98,10 @@ typedef struct {
     int dx, dy;        /* the column's centre, whole pixels off the panel's */
     int low_pct;       /* the low-battery mark's percentage; -1 for none (the battery
                         * not low, charging, or not read) */
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    const obk_home_sw_view_t *sw; /* non-NULL: the stopwatch's centre and buttons in place of
+                                   * the time (hh, mm, h12 and next unused) */
+#endif
 } obk_home_idle_text_t;
 
 /* PSRAM for the pixels under the text; w x h is the canvas. */
@@ -88,7 +122,8 @@ typedef struct {
     uint32_t us;     /* before + after */
     uint32_t px;     /* pixels blended and put back */
     uint32_t inv_px; /* invalidated */
-    uint32_t areas;  /* 0, 1 or 2: the time's box, the mark's */
+    uint32_t areas;  /* 0 to 3: the time's box (or the stopwatch's centre), the mark's,
+                      * the stopwatch's buttons' */
 } obk_home_idle_stats_t;
 
 void obk_home_idle_text_last_stats(obk_home_idle_stats_t *s);

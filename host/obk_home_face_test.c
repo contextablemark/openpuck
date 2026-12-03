@@ -287,6 +287,9 @@ static void caption_tests(lv_obj_t *canvas, double dt)
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK
 #include "obk_home_idle_test.h"
 #endif
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+#include "obk_home_sw_test.h"
+#endif
 
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
 /* After the idle clock, so as not to move the clock it runs at. */
@@ -693,6 +696,9 @@ int main(int argc, char **argv)
 
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK
     idle_tests(canvas);
+#endif
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    sw_layer_tests(canvas);
 #endif
 
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
