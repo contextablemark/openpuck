@@ -73,17 +73,36 @@ static void sw_layer(lv_obj_t *canvas, const sw_want_t *w, const idle_want_t *c,
     obk_home_idle_text_after(canvas);
 }
 
-static int tw_space(const lv_font_t *f, const char *s, int space)
+static int tw_tab(const lv_font_t *f, const char *s, int space, int tab)
 {
     int width = 0, n = 0;
     for (const char *p = s; *p; p++) {
         lv_font_glyph_dsc_t g;
         if (lv_font_get_glyph_dsc(f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
-            width += g.adv_w;
+            int shift;
+            width += tadv(tab, (unsigned char)p[0], &g, &shift);
             n++;
         }
     }
     return n > 0 ? width + space * (n - 1) : 0;
+}
+
+static int tw_space(const lv_font_t *f, const char *s, int space)
+{
+    return tw_tab(f, s, space, 0);
+}
+
+/* The widest digit's advance in f. */
+static int dcell(const lv_font_t *f)
+{
+    int w = 0;
+    for (int ch = '0'; ch <= '9'; ch++) {
+        lv_font_glyph_dsc_t g;
+        if (lv_font_get_glyph_dsc(f, &g, (uint32_t)ch, 0) && (int)g.adv_w > w) {
+            w = g.adv_w;
+        }
+    }
+    return w;
 }
 
 /* A disc of radius r at (x, y) in rgb, blended in float into s_exp, by the
@@ -124,8 +143,9 @@ static double sw_vs_ref(lv_obj_t *canvas, const sw_want_t *w, int dx, int dy, lv
     }
     const int cx = 233 + dx, cy = 233 + dy;
     const uint32_t ink_rgb = want_ink(w->tint), hint = ui_tone_grey(w->tint, UI_HINT_RGB);
-    const int wb = tw_space(FONT_CLOCK_DIGITS, w->big, 0);
-    const int ws = w->small[0] ? tw_space(FONT_PANEL_M, w->small, 0) : 0;
+    const int tb = dcell(FONT_CLOCK_DIGITS), ts = dcell(FONT_PANEL_M);
+    const int wb = tw_tab(FONT_CLOCK_DIGITS, w->big, 0, tb);
+    const int ws = w->small[0] ? tw_tab(FONT_PANEL_M, w->small, 0, ts) : 0;
     const int x0 = cx - (wb + ws) / 2, time_cy = cy + SW_TIME_DY_T;
     int bt, bb, st, sb;
     ink_rows_of(FONT_CLOCK_DIGITS, '0', &bt, &bb);
@@ -134,11 +154,11 @@ static double sw_vs_ref(lv_obj_t *canvas, const sw_want_t *w, int dx, int dy, lv
     tline_t ls[5];
     int n = 0;
     ls[n] = (tline_t){ .f = FONT_CLOCK_DIGITS, .cx = x0 + wb / 2, .cy = time_cy, .rgb = ink_rgb, .opa = 255,
-                       .ink_ch = '0' };
+                       .ink_ch = '0', .tab = tb };
     snprintf(ls[n++].s, sizeof ls[0].s, "%s", w->big);
     if (w->small[0]) {
         ls[n] = (tline_t){ .f = FONT_PANEL_M, .cx = x0 + wb + ws / 2, .cy = small_cy, .rgb = ink_rgb, .opa = 255,
-                           .ink_ch = '0' };
+                           .ink_ch = '0', .tab = ts };
         snprintf(ls[n++].s, sizeof ls[0].s, "%s", w->small);
     }
     const int line_cy = cy + SW_LINE_DY_T;
@@ -307,6 +327,28 @@ static void sw_layer_tests(lv_obj_t *canvas)
           "a new centisecond: only the time's box", lvgl_fake_invalidations(), 1);
     sw_right(canvas, &w, 0, 0, "12:34.57");
 
+    /* Counting, the digits hold still: each sits in a cell as wide as the
+     * widest digit, so "12:" does not move as the digits after it change. */
+    {
+        static uint16_t a[466 * 466];
+        const uint16_t *px = (const uint16_t *)lv_canvas_get_draw_buf(canvas)->data;
+        sw_want_t m = { "12:31", ".11", "RUNNING", NULL, true, -1, TINT_FUCHSIA };
+        sw_layer(canvas, &m, NULL, 0, 0, -1);
+        memcpy(a, px, sizeof a);
+        m.big = "12:37";
+        m.small = ".88";
+        sw_layer(canvas, &m, NULL, 0, 0, -1);
+        int moved = 0;
+        for (int y = 233 + SW_TIME_DY_T - 40; y < 233 + SW_TIME_DY_T + 40; y++) {
+            for (int x = 100; x < 200; x++) {
+                moved += px[y * 466 + x] != a[y * 466 + x];
+            }
+        }
+        check(moved == 0, "counting: \"12:\" holds still (fixed-width digits)", moved, 0);
+        sw_right(canvas, &m, 0, 0, "12:37.88");
+        sw_layer(canvas, &w, NULL, 0, 0, -1);
+    }
+
     /* A press on the right: only the buttons' box; and its release. */
     lv_area_t bbox;
     obk_home_idle_buttons_box(&bbox);
@@ -335,7 +377,12 @@ static void sw_layer_tests(lv_obj_t *canvas)
     lv_area_t ink;
     sw_vs_ref(canvas, &w, 0, 0, &ink);
     const double mid = (ink.x1 + ink.x2 + 1) * 0.5;
-    check(fabs(mid - 233.0) <= 1.5, "  its ink centred on the panel", mid, 233.0);
+    /* Centred by its cells: the narrow leading '1' leaves its cell's spare
+     * width to the left of the ink, half of which shows as an offset. */
+    lv_font_glyph_dsc_t g1;
+    lv_font_get_glyph_dsc(FONT_CLOCK_DIGITS, &g1, '1', 0);
+    const double slack = (dcell(FONT_CLOCK_DIGITS) - (int)g1.adv_w) * 0.5;
+    check(fabs(mid - 233.0) <= 1.5 + slack, "  its cells centred on the panel", mid, 233.0);
 
     /* The widest lines and the buttons inside the rings' clear radius. */
     const double clear = obk_home_clear_radius();
@@ -536,7 +583,7 @@ static void sw_frame_tests(lv_obj_t *canvas)
     sframe(3600.0, TINT_FUCHSIA);
     f = sframe(3600.0, TINT_FUCHSIA);
     const double t_long = f->t;
-    obk_home_sw_owner(false, true);
+    obk_home_sw_owner(false, false);
     f = frame(1.0 / 15.0);
     check(f->t - t_long < 0.2, "paused 2 h, then the face: its clock carries on", f->t - t_long, 0.0);
     check(whole_invalidated() && ALL(canvas) == 0, "  drawn whole, nothing of the stopwatch left", ALL(canvas), 0);
@@ -550,7 +597,8 @@ static void sw_frame_tests(lv_obj_t *canvas)
     const double t_c = f->t, r_c = rot_sum(f);
     const float dim_c = f->dim;
     s_sw = (sw_t){ .state = SW_READY };
-    obk_home_sw_owner(true, true);
+    obk_home_idle_owner(false, true);
+    obk_home_sw_owner(true, false);
     snap(canvas);
     f = sframe(dt, TINT_FUCHSIA);
     check(!cleared() && uncovered(canvas) == 0, "clock to stopwatch: not cleared, all invalidated", cleared(), 0);
@@ -569,6 +617,7 @@ static void sw_frame_tests(lv_obj_t *canvas)
     }
     const float dim_s = f->dim;
     obk_home_idle_owner(true, true);
+    obk_home_sw_owner(false, true);
     snap(canvas);
     f = iframe(dt, &c);
     check(!cleared() && uncovered(canvas) == 0, "stopwatch to clock: not cleared, all invalidated", cleared(), 0);
@@ -579,10 +628,28 @@ static void sw_frame_tests(lv_obj_t *canvas)
     }
     check(fabsf(f->dim - IDLE_DIM_WANT) < 0.01f, "  easing to the idle clock's dim", f->dim, IDLE_DIM_WANT);
     s_clk.now_ms = 0; /* idle_right's drift; set the clock so none applies */
-    (void)canvas;
+
+    /* A panel (or an alarm's ring) between them paints the whole canvas: the
+     * one that follows starts afresh, drawn whole. */
+    obk_home_idle_owner(false, true);
+    obk_home_sw_owner(false, false);
+    obk_home_idle_owner(false, true);
+    obk_home_sw_owner(true, false);
+    snap(canvas);
+    f = sframe(dt, TINT_FUCHSIA);
+    check(cleared(), "clock, a panel, then the stopwatch: drawn whole", cleared(), 1);
+    obk_home_idle_owner(false, true);
+    obk_home_sw_owner(false, false);
+    obk_home_idle_owner(true, true);
+    obk_home_sw_owner(false, true);
+    snap(canvas);
+    f = iframe(dt, &c);
+    check(cleared(), "stopwatch, a panel, then the clock: drawn whole", cleared(), 1);
+    s_clk.now_ms = 0;
 
     /* A voice session live behind it: the rings follow the stopwatch only. */
-    obk_home_sw_owner(true, true);
+    obk_home_idle_owner(false, true);
+    obk_home_sw_owner(true, false);
     s_ctx.stopped = false;
     s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
     s_ctx.source = UI_SRC_AGENT;
@@ -592,7 +659,7 @@ static void sw_frame_tests(lv_obj_t *canvas)
         f = sframe(dt, TINT_FUCHSIA);
     }
     check(f->e_ring < 0.01f, "a voice behind a paused stopwatch: no energy from it", f->e_ring, 0.0);
-    obk_home_sw_owner(false, true);
+    obk_home_sw_owner(false, false);
     f = frame(1.0 / 15.0);
     check(whole_invalidated(), "back to the face: drawn whole", whole_invalidated(), 1);
     s_ctx.stopped = true;

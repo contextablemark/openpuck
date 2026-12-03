@@ -1949,6 +1949,9 @@ static void paint_stopwatch(uint32_t now)
     controls_stopwatch_get(&sw);
     const int pressed = (s_sw_pressed >= 0 && now - s_sw_pressed_ms < SW_PRESSED_MS) ? s_sw_pressed
                                                                                      : -1;
+#if CONFIG_OPENBOT_HOME_STOPWATCH   /* openbot-puck hook */
+    if (s_face != &ui_face_obk_home || !obk_home_sw_frame(&st, &sw, pressed))   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     ui_clock_stopwatch_frame(&st, &sw, pressed);
 }
 
@@ -3220,6 +3223,9 @@ static void frame_timer_cb(lv_timer_t *timer)
         s_clock_shown = clock;
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
         obk_home_idle_owner(clock, was_taken);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_STOPWATCH   /* openbot-puck hook */
+        obk_home_sw_owner(sw_up, clock);   /* openbot-puck hook */
 #endif   /* openbot-puck hook */
 #if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
         if (was_taken && !panel && !clock && !ring_up && !sw_up && !echo_up) {   /* openbot-puck hook */

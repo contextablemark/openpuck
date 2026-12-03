@@ -69,7 +69,8 @@
  * ring, no caption.
  * Coming straight from the face it fades over IDLE_FADE_S, the rings dimming
  * as the time comes up; from anything else (the stopwatch, a ring) it starts
- * dim. The canvas is cleared once on the way in (whatever ui.c's overlays
+ * dim (from CONFIG_OPENBOT_HOME_STOPWATCH's stopwatch, see below, without a
+ * clear). The canvas is cleared once on the way in (whatever ui.c's overlays
  * left on it goes) and once on the way out, and the first frame each way is
  * drawn whole. The idle clock shows while the puck sleeps, the session
  * stopped, and whenever the clock is swiped up, over a live session too.
@@ -77,6 +78,22 @@
  * stopped-to-live edge restarting it; back from a clock swiped up over a live
  * session there is no such edge and no intro, the face's first frame simply
  * drawn whole.
+ *
+ * THE STOPWATCH (CONFIG_OPENBOT_HOME_STOPWATCH): ui.c's stopwatch screen
+ * calls obk_home_sw_frame() in place of the stock painter, and this draws the
+ * same rings with the stopwatch's centre and buttons (obk_home_idle.c's text
+ * layer). Running, the rings turn at a session's speed, at full brightness,
+ * and the rings' energy beats each second: 0.3 + 0.7 e^(-p / SW_BEAT_TAU_S),
+ * p the second's elapsed fraction, eased at the attack rate both ways so a
+ * beat settles in about 0.25 s. Paused or ready, the turning and the dim ease
+ * (SW_EASE_HZ) to a stop at the idle clock's dim, and the face's clock is
+ * held as the rings stop, so a stopwatch left paused for hours hands the face
+ * back where it was. No voice drives it, and of the status row only the idle
+ * clock's low-battery mark is kept. Between the idle clock and the stopwatch
+ * the rings carry on, no clear either way; from anything else it is drawn
+ * whole, and so is the face after it. With rings too small to leave the
+ * buttons clear (obk_home_sw_fits()) it declines and the stock stopwatch
+ * draws.
  */
 
 #include <math.h>
@@ -703,11 +720,18 @@ bool obk_home_idle_frame(const ui_clock_state_t *st)
 #endif
 
 #if CONFIG_OPENBOT_HOME_STOPWATCH
-void obk_home_sw_owner(bool up, bool was_taken)
+void obk_home_sw_owner(bool up, bool clock_up)
 {
-    (void)was_taken;
+    /* Called after obk_home_idle_owner, whenever the owner changes. */
     if (up) {
         s_sw_enter = true;
+    } else if (!clock_up && (s_idle || s_sw)) {
+        /* A panel, a ring or the face took the canvas from the clock or the
+         * stopwatch: whichever comes next starts afresh, and the face, if it
+         * is next, draws whole. */
+        s_idle = false;
+        s_sw = false;
+        s_canvas_back = true;
     }
 }
 

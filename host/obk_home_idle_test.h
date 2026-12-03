@@ -125,7 +125,19 @@ typedef struct {
     uint32_t rgb;
     double opa;
     unsigned char ink_ch; /* placed by this character's ink rows; 0: the first */
+    int tab;              /* digits centred in cells this wide; 0: the font's spacing */
 } tline_t;
+
+/* A glyph's advance on a tline, and its offset in the cell (tab). */
+static int tadv(int tab, unsigned char ch, const lv_font_glyph_dsc_t *g, int *shift)
+{
+    if (tab > 0 && ch >= '0' && ch <= '9') {
+        *shift = (tab - (int)g->adv_w) / 2;
+        return tab;
+    }
+    *shift = 0;
+    return g->adv_w;
+}
 
 static void ink_rows_of(const lv_font_t *f, unsigned char ch, int *top, int *bottom)
 {
@@ -266,7 +278,8 @@ static void tline_blend(const tline_t *l, lv_area_t *ink)
     for (const char *p = l->s; *p; p++) {
         lv_font_glyph_dsc_t g;
         if (lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
-            width += g.adv_w;
+            int shift;
+            width += tadv(l->tab, (unsigned char)p[0], &g, &shift);
             chars++;
         }
     }
@@ -282,8 +295,10 @@ static void tline_blend(const tline_t *l, lv_area_t *ink)
         if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
             continue;
         }
+        int shift;
+        const int adv = tadv(l->tab, (unsigned char)p[0], &g, &shift);
         const uint8_t *bits = &fd->glyph_bitmap[fd->glyph_dsc[g.gid.index].bitmap_index];
-        const int gx = x + g.ofs_x, gy = y_line + (l->f->line_height - l->f->base_line) - g.box_h - g.ofs_y;
+        const int gx = x + shift + g.ofs_x, gy = y_line + (l->f->line_height - l->f->base_line) - g.box_h - g.ofs_y;
         for (int r = 0; r < g.box_h; r++) {
             for (int c = 0; c < g.box_w; c++) {
                 const int bit = r * g.box_w + c;
@@ -303,7 +318,7 @@ static void tline_blend(const tline_t *l, lv_area_t *ink)
                 }
             }
         }
-        x += g.adv_w + l->space;
+        x += adv + l->space;
     }
 }
 

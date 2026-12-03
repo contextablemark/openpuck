@@ -320,7 +320,7 @@ menu "OpenBot Puck spike (Milestone 1)"
             burn-in the rings, the time and the mark drift round the stock
             clock's 3 px path, 17 minutes across and 23 down. The rest of the
             clock screen is unchanged: when it shows, how it wakes, the
-            stopwatch (with the stock status row) and Echo screens a swipe
+            stopwatch (OPENBOT_HOME_STOPWATCH) and Echo screens a swipe
             away, alarms ringing over it. Off, or with another face, the
             stock clock shows. About 84 kB of PSRAM once the face is shown.
 
@@ -352,6 +352,27 @@ menu "OpenBot Puck spike (Milestone 1)"
             rings alone, roughly three times that at the 80 MHz the CPU may
             drop to asleep) and flushes the boxes their dots cover, about a
             third of the panel; the time is redrawn only when it changes.
+
+    config OPENBOT_HOME_STOPWATCH
+        bool "Home field: the rings on the stopwatch screen"
+        depends on OPENBOT_HOME_IDLE_CLOCK
+        default y
+        help
+            While openbot_home is the face, the stopwatch screen shows the
+            face's rings in place of the stock orb sphere and seconds ring.
+            Running, the rings turn at a session's speed at full brightness
+            and give a beat each second, a pulse like the speaking animation's
+            that settles in about a quarter of a second; paused or ready they
+            ease to a stop in about half a second and dim to the idle clock's
+            level. The centre keeps the stock text (the time with its smaller
+            centiseconds, and READY, RUNNING, PAUSED or the latest lap under
+            it) in the caption's colour, and the two buttons sit where the
+            stock ones do. Of the status row only the idle clock's low-battery
+            mark is kept. Between the idle clock and the stopwatch the rings
+            carry on, without a redraw. The frame rates are the stock
+            stopwatch's: 10 fps while it counts, 5 while it stands still. With
+            rings too small to leave the buttons clear (R under about 171 px),
+            or with another face, the stock stopwatch shows.
 
     config OPENBOT_PERSONA
         bool "Use the OpenBot Bot's persona"

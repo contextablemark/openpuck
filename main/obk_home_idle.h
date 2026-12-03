@@ -15,7 +15,8 @@
  * percentage changes (and, as the time is, when it drifts a pixel or fades in).
  *
  * The rest of the clock screen is ui.c's and unchanged: when it shows, how it
- * wakes, the swipe to the stopwatch (which keeps the stock status row), the
+ * wakes, the swipe to the stopwatch (drawn in the same rings with
+ * CONFIG_OPENBOT_HOME_STOPWATCH, its centre and buttons by this layer), the
  * alarms ringing over it.
  *
  * The rings are face_obk_home.c's, drawn by obk_home_raster.c as in a session
@@ -69,12 +70,13 @@ void obk_home_idle_owner(bool up, bool was_taken);
 bool obk_home_sw_frame(const ui_clock_state_t *st, const sw_t *sw, int pressed);
 
 /*
- * frame_timer_cb(), on a frame where what owns the screen changes: whether the
- * stopwatch owns it from now (up). Coming up over the idle clock the rings
- * carry on; over anything else its first frame is drawn whole. In
- * face_obk_home.c.
+ * frame_timer_cb(), on a frame where what owns the screen changes, after
+ * obk_home_idle_owner(): whether the stopwatch owns it from now (up), and
+ * whether the clock does (clock_up). Coming up over the idle clock the rings
+ * carry on; over anything else its first frame is drawn whole. When neither
+ * owns it, what either drew is forgotten. In face_obk_home.c.
  */
-void obk_home_sw_owner(bool up, bool was_taken);
+void obk_home_sw_owner(bool up, bool clock_up);
 #endif
 
 /* ---- the time (this file), the face's side ---- */

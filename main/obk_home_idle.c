@@ -131,6 +131,7 @@ typedef struct {
     const lv_font_t *f;
     const char *s;
     int space;
+    int tab; /* digits each in a cell this wide, centred in it (0: as the font spaces them) */
     int pen_x, top; /* where its first glyph's pen starts, and its line box's top */
     uint16_t col[3]; /* RGB565 channel units, Q8 */
     uint8_t opa;
@@ -212,17 +213,35 @@ static const uint8_t *glyph_bits(const lv_font_t *f, const lv_font_glyph_dsc_t *
     return &fd->glyph_bitmap[fd->glyph_dsc[g->gid.index].bitmap_index];
 }
 
-static int text_width(const lv_font_t *f, const char *s, int space)
+/* The pen's advance for ch (glyph g), and in *shift how far right of the pen
+ * its glyph sits: with tab, a digit is centred in a cell tab wide. */
+static int advance(int tab, unsigned char ch, const lv_font_glyph_dsc_t *g, int *shift)
+{
+    if (tab > 0 && ch >= '0' && ch <= '9') {
+        *shift = (tab - (int)g->adv_w) / 2;
+        return tab;
+    }
+    *shift = 0;
+    return g->adv_w;
+}
+
+static int text_width_tab(const lv_font_t *f, const char *s, int space, int tab)
 {
     int w = 0, n = 0;
     for (const char *p = s; *p; p++) {
         lv_font_glyph_dsc_t g;
         if (lv_font_get_glyph_dsc(f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
-            w += g.adv_w;
+            int shift;
+            w += advance(tab, (unsigned char)p[0], &g, &shift);
             n++;
         }
     }
     return n > 0 ? w + space * (n - 1) : 0;
+}
+
+static int text_width(const lv_font_t *f, const char *s, int space)
+{
+    return text_width_tab(f, s, space, 0);
 }
 
 /* The first character's ink rows from the line box's top, as ui_paint.c's
@@ -246,7 +265,7 @@ static void place_by(line_t *l, int cx, int cy, unsigned char ch)
 {
     int top, bottom;
     ink_rows(l->f, ch, &top, &bottom);
-    l->pen_x = cx - text_width(l->f, l->s, l->space) / 2;
+    l->pen_x = cx - text_width_tab(l->f, l->s, l->space, l->tab) / 2;
     l->top = cy - (top + bottom) / 2;
 }
 
@@ -271,26 +290,42 @@ static inline void glyph_at(const line_t *l, const lv_font_glyph_dsc_t *g, int x
 }
 
 #if CONFIG_OPENBOT_HOME_STOPWATCH
+/* The widest digit's advance in f: the cell each of the stopwatch's digits
+ * sits in, so the time holds still as it counts (the font's digits are not
+ * all as wide, and a line centred on its own width would shift with them). */
+static int digit_cell(const lv_font_t *f)
+{
+    int w = 0;
+    for (unsigned char ch = '0'; ch <= '9'; ch++) {
+        lv_font_glyph_dsc_t g;
+        if (lv_font_get_glyph_dsc(f, &g, ch, 0) && (int)g.adv_w > w) {
+            w = g.adv_w;
+        }
+    }
+    return w;
+}
+
 /* The stopwatch's lines, placed (and, with a lap, the dot between "LAP n"
  * and its time); returns how many. The digits and the centiseconds are each
  * placed by the ink of a '0', so the two share the digits' ink bottom as
- * ui_clock.c means them to. */
+ * ui_clock.c means them to; their digits are fixed-width (digit_cell). */
 static int layout_sw(const shown_t *k, line_t out[LINES], float *dot_x, float *dot_y)
 {
     const int cx = s_w / 2 + k->dx, cy = s_h / 2 + k->dy;
-    const int wb = text_width(FONT_CLOCK_DIGITS, k->big, 0);
-    const int ws = k->small[0] ? text_width(FONT_PANEL_M, k->small, 0) : 0;
+    const int tb = digit_cell(FONT_CLOCK_DIGITS), ts = digit_cell(FONT_PANEL_M);
+    const int wb = text_width_tab(FONT_CLOCK_DIGITS, k->big, 0, tb);
+    const int ws = k->small[0] ? text_width_tab(FONT_PANEL_M, k->small, 0, ts) : 0;
     const int x0 = cx - (wb + ws) / 2, time_cy = cy + SW_TIME_DY;
     int bt, bb, st, sb;
     ink_rows(FONT_CLOCK_DIGITS, '0', &bt, &bb);
     ink_rows(FONT_PANEL_M, '0', &st, &sb);
     const int ink_bottom = time_cy + (bb - bt) / 2, small_cy = ink_bottom - (sb - st) / 2;
     int n = 0;
-    out[n] = (line_t){ .f = FONT_CLOCK_DIGITS, .s = k->big };
+    out[n] = (line_t){ .f = FONT_CLOCK_DIGITS, .s = k->big, .tab = tb };
     set_col(&out[n], k->ink, k->opa);
     place_by(&out[n++], x0 + wb / 2, time_cy, '0');
     if (k->small[0]) {
-        out[n] = (line_t){ .f = FONT_PANEL_M, .s = k->small };
+        out[n] = (line_t){ .f = FONT_PANEL_M, .s = k->small, .tab = ts };
         set_col(&out[n], k->ink, k->opa);
         place_by(&out[n++], x0 + wb + ws / 2, small_cy, '0');
     }
@@ -365,15 +400,17 @@ static bool cover(const line_t *ls, int n, box_t *b)
             if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
                 continue;
             }
+            int shift;
+            const int adv = advance(l->tab, (unsigned char)p[0], &g, &shift);
             if (g.box_w > 0 && g.box_h > 0) {
                 int gx, gy;
-                glyph_at(l, &g, x, &gx, &gy);
+                glyph_at(l, &g, x + shift, &gx, &gy);
                 x0 = gx < x0 ? gx : x0;
                 y0 = gy < y0 ? gy : y0;
                 x1 = gx + g.box_w - 1 > x1 ? gx + g.box_w - 1 : x1;
                 y1 = gy + g.box_h - 1 > y1 ? gy + g.box_h - 1 : y1;
             }
-            x += g.adv_w + l->space;
+            x += adv + l->space;
         }
     }
     x0 = x0 < 0 ? 0 : x0;
@@ -397,10 +434,12 @@ static uint32_t draw_line(uint16_t *px, int32_t stride, const line_t *l, const b
         if (!lv_font_get_glyph_dsc(l->f, &g, (unsigned char)p[0], (unsigned char)p[1])) {
             continue;
         }
+        int shift;
+        const int adv = advance(l->tab, (unsigned char)p[0], &g, &shift);
         const uint8_t *bits = glyph_bits(l->f, &g);
         if (bits != NULL) {
             int gx, gy;
-            glyph_at(l, &g, x, &gx, &gy);
+            glyph_at(l, &g, x + shift, &gx, &gy);
             uint32_t bit = 0; /* nibble index, rows packed */
             for (int r = 0; r < g.box_h; r++) {
                 const int y = gy + r;
@@ -424,7 +463,7 @@ static uint32_t draw_line(uint16_t *px, int32_t stride, const line_t *l, const b
                 }
             }
         }
-        x += g.adv_w + l->space;
+        x += adv + l->space;
     }
     return n;
 }
