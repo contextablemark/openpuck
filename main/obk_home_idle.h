@@ -57,6 +57,26 @@ bool obk_home_idle_frame(const ui_clock_state_t *st);
  */
 void obk_home_idle_owner(bool up, bool was_taken);
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+/*
+ * paint_stopwatch(), in place of ui_clock_stopwatch_frame() while openbot_home
+ * is the face: one stopwatch frame, the face's rings with the stopwatch's
+ * time and buttons in their middle. pressed is the button showing pressed
+ * (-1 none, 0 left, 1 right). False when the face has never been set up, or
+ * its rings leave no room for the buttons (obk_home_sw_fits), and nothing is
+ * drawn; ui.c then paints the stock stopwatch. In face_obk_home.c.
+ */
+bool obk_home_sw_frame(const ui_clock_state_t *st, const sw_t *sw, int pressed);
+
+/*
+ * frame_timer_cb(), on a frame where what owns the screen changes: whether the
+ * stopwatch owns it from now (up). Coming up over the idle clock the rings
+ * carry on; over anything else its first frame is drawn whole. In
+ * face_obk_home.c.
+ */
+void obk_home_sw_owner(bool up, bool was_taken);
+#endif
+
 /* ---- the time (this file), the face's side ---- */
 
 #if CONFIG_OPENBOT_HOME_STOPWATCH

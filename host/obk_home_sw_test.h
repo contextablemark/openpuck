@@ -399,3 +399,254 @@ static void sw_layer_tests(lv_obj_t *canvas)
     check(ALL(canvas) == 0, "the layer put back: the field alone", ALL(canvas), 0);
     obk_home_idle_text_reset();
 }
+
+/* ---------------- the rings' stopwatch frame ---------------- */
+
+static sw_t s_sw;
+static int s_pressed = -1;
+
+/* The stopwatch screen's frame dt seconds after the last, in tint. */
+static const obk_home_frame_t *sframe(double dt, uint32_t tint)
+{
+    s_now += (int64_t)(dt * 1e6);
+    s_clk = (ui_clock_state_t){ .now_ms = (uint32_t)(s_now / 1000), .tint_rgb = tint, .bat_valid = s_bat.valid,
+                                .bat_low = s_bat.low, .bat_charging = s_bat.charging, .bat_percent = s_bat.pct,
+                                .sig_valid = true, .sig_bars = 3 };
+    if (!obk_home_sw_frame(&s_clk, &s_sw, s_pressed)) {
+        printf("  obk_home_sw_frame refused\n");
+        s_fail = 1;
+    }
+    return obk_home_test_last(NULL);
+}
+
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(s_now / 1000);
+}
+
+/* Whether any invalidated area is the whole canvas: the canvas was cleared
+ * (obk_home_clear) and drawn again whole. */
+static int cleared(void)
+{
+    const lv_area_t *a;
+    const int n = lvgl_fake_areas(&a);
+    for (int i = 0; i < n; i++) {
+        if (a[i].x1 == 0 && a[i].y1 == 0 && a[i].x2 == 465 && a[i].y2 == 465) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The stopwatch frame on the canvas is right, for s_sw as it stands now. */
+static int sw_now_right(lv_obj_t *canvas, uint32_t tint, const char *what)
+{
+    static char big[12], small[12], line[12], lb[12], ls[12], lap[24];
+    const bool running = s_sw.state == SW_RUNNING;
+    sw_fmt(sw_elapsed(&s_sw, now_ms()), big, sizeof big, small, sizeof small);
+    const char *lap_s = NULL;
+    if (s_sw.laps > 0) {
+        sw_fmt(s_sw.lap_ms, lb, sizeof lb, ls, sizeof ls);
+        snprintf(lap, sizeof lap, "%s%s", lb, ls);
+        snprintf(line, sizeof line, "LAP %u", (unsigned)s_sw.laps);
+        lap_s = lap;
+    } else {
+        snprintf(line, sizeof line, "%s", s_sw.state == SW_READY ? "READY" : running ? "RUNNING" : "PAUSED");
+    }
+    const sw_want_t w = { big, small, line, lap_s, running, s_pressed, tint };
+    float ox, oy;
+    drift(now_ms(), &ox, &oy);
+    return sw_right(canvas, &w, (int)lroundf(ox), (int)lroundf(oy), what);
+}
+
+static double rot_sum(const obk_home_frame_t *f)
+{
+    return turns(&f->rot[0]) + turns(&f->rot[1]) + turns(&f->rot[2]);
+}
+
+static void sw_frame_tests(lv_obj_t *canvas)
+{
+    const double dt = 0.1;
+    printf("stopwatch (the rings):\n");
+    ui_face_obk_home.activate();
+    s_ctx.stopped = true;
+    s_ctx.frozen = false;
+    s_ctx.behaviour = UI_BEHAVIOUR_DISCONNECTED;
+    s_ctx.tint_rgb = TINT_FUCHSIA;
+    s_bat = (idle_bat_t){ 0 };
+    frames(30, 1.0 / 15.0);
+
+    /* Ready, opened over the face: still and dim from the first frame. */
+    s_sw = (sw_t){ .state = SW_READY };
+    obk_home_sw_owner(true, false);
+    snap(canvas);
+    const obk_home_frame_t *f = sframe(dt, TINT_FUCHSIA);
+    check(whole_invalidated() && sw_off_field(canvas) == 0, "opened over the face: drawn whole", whole_invalidated(), 1);
+    f = sframe(dt, TINT_FUCHSIA);
+    const double t_ready = f->t, rot_ready = rot_sum(f);
+    f = sframe(dt, TINT_FUCHSIA);
+    check(fabsf(f->dim - IDLE_DIM_WANT) < 0.01f && f->t == t_ready && rot_sum(f) == rot_ready,
+          "ready: still, at the idle clock's dim", f->dim, IDLE_DIM_WANT);
+
+    /* Running: the dim goes, and a beat on every second. */
+    sw_toggle(&s_sw, now_ms());
+    double e_prev = 0, peak_ok = 1, fall_ok = 1;
+    int beats = 0;
+    uint32_t last_s = 0;
+    double e_at_peak = 0, since_peak = -1;
+    for (int i = 0; i < 50; i++) {
+        f = sframe(dt, TINT_FUCHSIA);
+        const uint32_t el = sw_elapsed(&s_sw, now_ms());
+        if (el / 1000 != last_s && el >= 1000) {
+            /* The first frame of a new second: a rise. */
+            beats++;
+            peak_ok = peak_ok && f->e_ring > e_prev + 0.15;
+            e_at_peak = f->e_ring;
+            since_peak = 0;
+        } else if (since_peak >= 0) {
+            since_peak += dt;
+            if (since_peak > 0.29 && since_peak < 0.31) {
+                fall_ok = fall_ok && f->e_ring < 0.40;
+            }
+        }
+        last_s = el / 1000;
+        e_prev = f->e_ring;
+    }
+    check(beats >= 4 && peak_ok, "running: the rings rise on each whole second", beats, 4);
+    check(fall_ok, "  and settle under 0.40 within 0.3 s", e_at_peak, 0.40);
+    check(f->dim < 0.01f, "running: full brightness", f->dim, 0.0);
+    const double t_run = f->t;
+    f = sframe(dt, TINT_FUCHSIA);
+    check(f->t > t_run + 0.05, "running: the rings move", f->t - t_run, dt);
+
+    /* Paused: still within a second, and dim. */
+    sw_toggle(&s_sw, now_ms());
+    for (int i = 0; i < 10; i++) {
+        f = sframe(dt, TINT_FUCHSIA);
+    }
+    const double t_p = f->t, r_p = rot_sum(f);
+    f = sframe(dt, TINT_FUCHSIA);
+    check(fabs(f->t - t_p) < 1e-4 && fabs(rot_sum(f) - r_p) < 1e-4, "paused: still within a second",
+          fabs(f->t - t_p), 0.0);
+    check(fabsf(f->dim - IDLE_DIM_WANT) < 0.01f, "paused: at the idle clock's dim", f->dim, IDLE_DIM_WANT);
+    check(f->e_ring < 0.01f, "paused: no beat", f->e_ring, 0.0);
+    sw_now_right(canvas, TINT_FUCHSIA, "paused at 5 s");
+
+    /* Paused two hours, then back to the face: its clock does not jump. */
+    sframe(3600.0, TINT_FUCHSIA);
+    f = sframe(3600.0, TINT_FUCHSIA);
+    const double t_long = f->t;
+    obk_home_sw_owner(false, true);
+    f = frame(1.0 / 15.0);
+    check(f->t - t_long < 0.2, "paused 2 h, then the face: its clock carries on", f->t - t_long, 0.0);
+    check(whole_invalidated() && ALL(canvas) == 0, "  drawn whole, nothing of the stopwatch left", ALL(canvas), 0);
+
+    /* The idle clock, then the stopwatch, then the clock: the rings carry on. */
+    const idle_want_t c = { 14, 38, true, "", TINT_FUCHSIA };
+    obk_home_idle_owner(true, false);
+    for (int i = 0; i < 20; i++) {
+        f = iframe(dt, &c);
+    }
+    const double t_c = f->t, r_c = rot_sum(f);
+    const float dim_c = f->dim;
+    s_sw = (sw_t){ .state = SW_READY };
+    obk_home_sw_owner(true, true);
+    snap(canvas);
+    f = sframe(dt, TINT_FUCHSIA);
+    check(!cleared() && uncovered(canvas) == 0, "clock to stopwatch: not cleared, all invalidated", cleared(), 0);
+    check(f->t > t_c && f->t - t_c < 0.11 && fabs(rot_sum(f) - r_c) < 0.1 && fabsf(f->dim - dim_c) < 0.02f,
+          "  the rings carry on", f->t - t_c, dt);
+    sw_now_right(canvas, TINT_FUCHSIA, "  ready, over the clock's rings");
+    for (int i = 0; i < 9; i++) {
+        f = sframe(dt, TINT_FUCHSIA);
+    }
+    const double t_r = f->t;
+    f = sframe(dt, TINT_FUCHSIA);
+    check(f->t == t_r, "  and come to rest within a second", f->t - t_r, 0.0);
+    sw_toggle(&s_sw, now_ms());
+    for (int i = 0; i < 15; i++) {
+        f = sframe(dt, TINT_FUCHSIA);
+    }
+    const float dim_s = f->dim;
+    obk_home_idle_owner(true, true);
+    snap(canvas);
+    f = iframe(dt, &c);
+    check(!cleared() && uncovered(canvas) == 0, "stopwatch to clock: not cleared, all invalidated", cleared(), 0);
+    check(fabsf(f->dim - dim_s) < 0.15f && f->dim < IDLE_DIM_WANT - 0.05f, "  from the stopwatch's brightness",
+          f->dim, dim_s);
+    for (int i = 0; i < 15; i++) {
+        f = iframe(dt, &c);
+    }
+    check(fabsf(f->dim - IDLE_DIM_WANT) < 0.01f, "  easing to the idle clock's dim", f->dim, IDLE_DIM_WANT);
+    s_clk.now_ms = 0; /* idle_right's drift; set the clock so none applies */
+    (void)canvas;
+
+    /* A voice session live behind it: the rings follow the stopwatch only. */
+    obk_home_sw_owner(true, true);
+    s_ctx.stopped = false;
+    s_ctx.behaviour = UI_BEHAVIOUR_SPEAKING;
+    s_ctx.source = UI_SRC_AGENT;
+    s_ctx.amp = 0.7f;
+    s_sw = (sw_t){ .state = SW_PAUSED, .banked_ms = 4000 };
+    for (int i = 0; i < 15; i++) {
+        f = sframe(dt, TINT_FUCHSIA);
+    }
+    check(f->e_ring < 0.01f, "a voice behind a paused stopwatch: no energy from it", f->e_ring, 0.0);
+    obk_home_sw_owner(false, true);
+    f = frame(1.0 / 15.0);
+    check(whole_invalidated(), "back to the face: drawn whole", whole_invalidated(), 1);
+    s_ctx.stopped = true;
+    s_ctx.behaviour = UI_BEHAVIOUR_DISCONNECTED;
+    s_ctx.amp = 0.0f;
+    frames(10, 1.0 / 15.0);
+}
+
+/* A build whose rings leave no room for the buttons hands the stopwatch to
+ * the stock painter. */
+static void sw_small_rings_tests(void)
+{
+    printf("stopwatch (rings too small for the buttons):\n");
+    s_sw = (sw_t){ .state = SW_READY };
+    s_clk = (ui_clock_state_t){ .now_ms = (uint32_t)(s_now / 1000), .tint_rgb = TINT_FUCHSIA };
+    const bool drawn = obk_home_sw_frame(&s_clk, &s_sw, -1);
+    check(!drawn, "obk_home_sw_frame declines: the stock stopwatch draws", drawn, 0);
+}
+
+/* The pinned stopwatch frames: each from a fresh face. */
+static int sw_golden(lv_obj_t *canvas, const char *dir)
+{
+    static const struct {
+        const char *name;
+        sw_t sw;
+        double run_s; /* seconds at 10 fps from opening */
+        int pressed;
+        uint32_t tint;
+    } G[] = {
+        { "sw_running_glass", { .state = SW_RUNNING, .banked_ms = 754560 }, 3.05, -1, TINT_GLASS },
+        { "sw_paused_fuchsia", { .state = SW_PAUSED, .banked_ms = 61230 }, 3.0, -1, TINT_FUCHSIA },
+        { "sw_lap_pressed_fuchsia", { .state = SW_RUNNING, .banked_ms = 718000, .laps = 2, .lap_ms = 713360 }, 3.0,
+          0, TINT_FUCHSIA },
+    };
+    int rc = 0;
+    for (size_t g = 0; g < sizeof G / sizeof G[0] && rc == 0; g++) {
+        ui_face_obk_home.activate();
+        s_now = 1000000;
+        s_ctx.stopped = true;
+        s_ctx.frozen = false;
+        s_ctx.behaviour = UI_BEHAVIOUR_DISCONNECTED;
+        frames(30, 1.0 / 15.0);
+        s_bat = (idle_bat_t){ 0 };
+        s_sw = G[g].sw;
+        s_sw.since_ms = now_ms();
+        s_pressed = G[g].pressed;
+        obk_home_sw_owner(true, false);
+        for (int i = 0; i < (int)(G[g].run_s * 10 + 0.5); i++) {
+            sframe(0.1, G[g].tint);
+        }
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s.rgb", dir, G[g].name);
+        rc = write_canvas(canvas, path);
+    }
+    s_pressed = -1;
+    return rc;
+}

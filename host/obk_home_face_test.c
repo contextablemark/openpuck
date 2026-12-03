@@ -536,7 +536,14 @@ int main(int argc, char **argv)
     s_ctx.canvas = canvas;
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK
     if (argc == 3 && strcmp(argv[1], "--golden") == 0) {
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+        if (idle_golden(canvas, argv[2]) != 0) {
+            return 1;
+        }
+        return obk_home_sw_fits() ? sw_golden(canvas, argv[2]) : 0;
+#else
         return idle_golden(canvas, argv[2]);
+#endif
     }
     if (argc == 3 && strcmp(argv[1], "--sheet") == 0) {
         return idle_sheet(canvas, argv[2]);
@@ -699,6 +706,11 @@ int main(int argc, char **argv)
 #endif
 #if CONFIG_OPENBOT_HOME_STOPWATCH
     sw_layer_tests(canvas);
+    if (obk_home_sw_fits()) {
+        sw_frame_tests(canvas);
+    } else {
+        sw_small_rings_tests();
+    }
 #endif
 
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION

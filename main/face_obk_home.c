@@ -96,6 +96,9 @@
 #if CONFIG_OPENBOT_HOME_IDLE_CLOCK
 #include "obk_home_idle.h"
 #endif
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+#include "ui_panel.h"
+#endif
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION || CONFIG_OPENBOT_HOME_IDLE_CLOCK
 #include "ui_tone.h"
 
@@ -158,6 +161,15 @@ static uint32_t caption_ink(uint32_t tint)
 #define DRIFT_Y_MS (23u * 60u * 1000u)
 #endif
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+/* The stopwatch's rings: how fast they come to rest or start, and dim or
+ * brighten (about half a second either way), and the beat: energy wanted
+ * 0.3 + 0.7 e^(-p / BEAT_TAU_S), p the seconds since the stopwatch's last
+ * whole second. */
+#define SW_EASE_HZ 6.0f
+#define SW_BEAT_TAU_S 0.08f
+#endif
+
 /* Statics are a few dozen bytes; the field's buffers live in PSRAM. */
 static lv_obj_t *s_canvas;
 static int64_t s_t0_us;      /* clock origin; 0 = stamp on the next frame */
@@ -183,6 +195,15 @@ static bool s_idle_fade;     /* and fades in, coming straight from the face */
 static float s_idle_k;       /* the fade, 0..1 */
 static int64_t s_wall_us;    /* the frame clock the face last saw, for the idle clock's 32-bit ms */
 static uint32_t s_idle_log_mm = UINT32_MAX;
+#endif
+
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+static bool s_sw;            /* the stopwatch owns the canvas */
+static bool s_sw_enter;      /* its next frame starts afresh (ui.c's owner hook) */
+static float s_sw_run;       /* the rings' motion: 0 at rest, 1 running */
+static float s_sw_dim;       /* the dim it last drew at */
+static bool s_idle_after_sw; /* the idle clock took over from it: its rings ease from s_sw_dim */
+static float s_idle_dim;     /* the dim the idle clock last drew at */
 #endif
 
 #if CONFIG_OPENBOT_HOME_PHASE_TIMING
@@ -265,6 +286,11 @@ static void activate(void)
     s_idle = false;
     s_idle_enter = true; /* should the clock be up, its next frame starts afresh, dim */
     s_idle_fade = false;
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    s_sw = false;
+    s_sw_enter = true;
+    s_idle_after_sw = false;
+#endif
 #endif
 }
 
@@ -398,6 +424,10 @@ static void render(const ui_render_ctx_t *ctx)
     s_wall_us = ctx->now_us;
     whole = whole || s_idle;
     s_idle = false;
+#endif
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    whole = whole || s_sw;
+    s_sw = false;
 #endif
     if (whole) {
         obk_home_clear(ctx->canvas);
@@ -552,10 +582,26 @@ bool obk_home_idle_frame(const ui_clock_state_t *st)
     s_wall_us = now_us;
     const int64_t t_frame = esp_timer_get_time();
 
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    if (s_sw) {
+        /* From the stopwatch, which drew on these same rings: they carry on,
+         * easing from its brightness to the clock's, and the text layer swaps
+         * the stopwatch's centre for the time (at once, no fade). */
+        s_sw = false;
+        s_idle = true;
+        s_idle_enter = false;
+        s_idle_k = 1.0f;
+        s_idle_after_sw = true;
+        s_idle_dim = s_sw_dim;
+    }
+#endif
     if (s_idle_enter || !s_idle) {
         /* Whatever was on the canvas -- the face and ui.c's overlays over it,
-         * or the stopwatch, a ring -- goes, and this frame is drawn whole. */
+         * or a ring -- goes, and this frame is drawn whole. */
         const bool fade = s_idle_enter ? s_idle_fade : true;
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+        s_idle_after_sw = false;
+#endif
         obk_home_clear(canvas);
         obk_home_idle_text_reset();
 #if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
@@ -606,6 +652,13 @@ bool obk_home_idle_frame(const ui_clock_state_t *st)
         .oy = oy,
     };
     memcpy(f.rot, s_rot, sizeof s_rot);
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+    if (s_idle_after_sw) {
+        s_idle_dim = ease(s_idle_dim, IDLE_DIM, SW_EASE_HZ, dt);
+        f.dim = s_idle_dim;
+    }
+    s_idle_dim = f.dim;
+#endif
 
     const uint32_t tint = st->tint_rgb & 0xFFFFFFu;
     const obk_home_idle_text_t txt = {
@@ -645,6 +698,153 @@ bool obk_home_idle_frame(const ui_clock_state_t *st)
                  (unsigned)(esp_timer_get_time() - t_frame), (unsigned)(t_drawn - t_start), (unsigned)is.us,
                  (unsigned)(hs.inv_px + is.inv_px));
     }
+    return true;
+}
+#endif
+
+#if CONFIG_OPENBOT_HOME_STOPWATCH
+void obk_home_sw_owner(bool up, bool was_taken)
+{
+    (void)was_taken;
+    if (up) {
+        s_sw_enter = true;
+    }
+}
+
+bool obk_home_sw_frame(const ui_clock_state_t *st, const sw_t *sw, int pressed)
+{
+    lv_obj_t *canvas = s_canvas;
+    if (canvas == NULL || st == NULL || sw == NULL || !obk_home_sw_fits()) {
+        return false;
+    }
+    const int64_t now_us = s_wall_us + (int64_t)(uint32_t)(st->now_ms - (uint32_t)(s_wall_us / 1000)) * 1000;
+    s_wall_us = now_us;
+    const bool running = sw->state == SW_RUNNING;
+
+    if (s_sw_enter || !s_sw) {
+        if (s_idle) {
+            /* Over the idle clock: its rings carry on, from its brightness
+             * and its motion (they come to rest from there if it is not
+             * running). */
+            s_sw_dim = s_idle_dim;
+            s_sw_run = 1.0f;
+        } else {
+            /* Over anything else: drawn whole, at the state's brightness. */
+            obk_home_clear(canvas);
+            obk_home_idle_text_reset();
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION
+            obk_home_caption_activate();
+#endif
+#if CONFIG_OPENBOT_HOME_LISTEN_SPECTRUM
+            s_spec = s_spec_t = 0.0f;
+#endif
+            s_sw_dim = running ? 0.0f : IDLE_DIM;
+            s_sw_run = running ? 1.0f : 0.0f;
+        }
+        s_idle = false;
+        s_idle_after_sw = false;
+        s_sw = true;
+        s_sw_enter = false;
+    }
+
+    /* The face's clock, carried on, but only as far as the rings are moving:
+     * at rest it is held, as a frozen session holds it, so a stopwatch left
+     * paused for hours hands the face back where it was. */
+    if (s_t0_us == 0) {
+        s_t0_us = now_us;
+    }
+    if (s_hold_us != 0) {
+        s_t0_us += now_us - s_hold_us;
+        s_hold_us = 0;
+    }
+    int64_t d_us = (now_us - s_t0_us) - s_last_us;
+    d_us = d_us < 0 ? 0 : d_us;
+    float wall_dt = (float)d_us * 1e-6f;
+    wall_dt = wall_dt > IDLE_DT_CAP_S ? IDLE_DT_CAP_S : wall_dt;
+    s_sw_run = ease(s_sw_run, running ? 1.0f : 0.0f, SW_EASE_HZ, wall_dt);
+    s_sw_run = s_sw_run < 0.01f ? 0.0f : s_sw_run; /* at rest after about 0.8 s, not creeping on */
+    const int64_t held = d_us - (int64_t)((float)d_us * s_sw_run);
+    s_t0_us += held;
+    const int64_t clock_us = now_us - s_t0_us;
+    s_last_us = clock_us;
+    const float dt = wall_dt * s_sw_run;
+
+    /* The beat, on the stopwatch's own seconds; the rings take it at the
+     * face's attack rate both ways, so it settles in about a quarter second. */
+    const uint32_t ms = sw_elapsed(sw, st->now_ms);
+    const float p = (float)(ms % 1000u) * 1e-3f;
+    const float want = running ? ENERGY_READY + (1.0f - ENERGY_READY) * expf(-p / SW_BEAT_TAU_S) : 0.0f;
+    s_e_ring = ease(s_e_ring, want, (float)CONFIG_OPENBOT_HOME_ATTACK_HZ, wall_dt);
+    s_e_glow = ease(s_e_glow, want, EASE_HZ, wall_dt);
+    obk_home_rot_advance(s_rot, s_e_glow, dt);
+    s_intro += wall_dt / INTRO_S;
+    s_intro = s_intro > 1.0f ? 1.0f : s_intro;
+    s_sw_dim = ease(s_sw_dim, running ? 0.0f : IDLE_DIM, SW_EASE_HZ, wall_dt);
+
+    const float two_pi = 6.2831853f;
+    const float ox = DRIFT_PX * sinf(two_pi * (float)(st->now_ms % DRIFT_X_MS) / (float)DRIFT_X_MS);
+    const float oy = DRIFT_PX * sinf(two_pi * (float)(st->now_ms % DRIFT_Y_MS) / (float)DRIFT_Y_MS);
+    obk_home_frame_t f = {
+        .t = CLOCK_START_S + (double)clock_us * 1e-6,
+        .e_glow = s_e_glow,
+        .e_ring = s_e_ring,
+        .intro = s_intro,
+        .dim = s_sw_dim,
+        .ox = ox,
+        .oy = oy,
+    };
+    memcpy(f.rot, s_rot, sizeof s_rot);
+
+    /* The centre: ui_clock.c's stopwatch text, and its buttons in the touch
+     * panel's colours, a press shown in the pressed shade. */
+    char big[12], small[12], line[12] = "", lap_big[12], lap_small[12], lap[24];
+    sw_fmt(ms, big, sizeof big, small, sizeof small);
+    const char *lap_s = NULL;
+    if (sw->laps > 0) {
+        sw_fmt(sw->lap_ms, lap_big, sizeof lap_big, lap_small, sizeof lap_small);
+        snprintf(lap, sizeof lap, "%s%s", lap_big, lap_small);
+        snprintf(line, sizeof line, "LAP %u", (unsigned)sw->laps);
+        lap_s = lap;
+    } else {
+        strlcpy(line, sw->state == SW_READY ? "READY" : running ? "RUNNING" : "PAUSED", sizeof line);
+    }
+    const uint32_t tint = st->tint_rgb & 0xFFFFFFu;
+    ui_panel_palette_t pal;
+    ui_panel_kit_palette(tint, &pal);
+    const obk_home_sw_view_t view = {
+        .big = big,
+        .small = small,
+        .line = line,
+        .lap = lap_s,
+        .running = running,
+        .left_bg = pressed == 0 ? pal.hint : pal.secondary,
+        .left_ink = pal.text,
+        .right_bg = pressed == 1 ? ui_tone_mul(pal.primary, 0xC8C8C8) : pal.primary,
+        .right_ink = pal.primary_ink,
+    };
+    const obk_home_idle_text_t txt = {
+        .ink = caption_ink(tint),
+        .hint = ui_tone_grey(tint, UI_HINT_RGB),
+        .opa = 255,
+        .dx = (int)lroundf(ox),
+        .dy = (int)lroundf(oy),
+        .low_pct = st->bat_valid && st->bat_low && !st->bat_charging
+                       ? (st->bat_percent < 0 ? 0 : st->bat_percent > 100 ? 100 : st->bat_percent)
+                       : -1,
+        .sw = &view,
+    };
+    obk_home_idle_text_before(canvas, &txt);
+    const int64_t t_start = esp_timer_get_time();
+    obk_home_draw(canvas, &f);
+    const int64_t t_drawn = esp_timer_get_time();
+    obk_home_idle_text_after(canvas);
+    s_drawn = true;
+#if CONFIG_OPENBOT_HOME_PHASE_TIMING
+    account(t_drawn - t_start, true);
+#else
+    (void)t_start;
+    (void)t_drawn;
+#endif
     return true;
 }
 #endif
