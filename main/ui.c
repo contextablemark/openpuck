@@ -510,9 +510,22 @@ static inline lv_area_t signal_box(void)
 
 /* ---------------- faces ---------------- */
 
+#if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
+extern const ui_face_t ui_face_obk_home;   /* openbot-puck hook */
+void obk_home_canvas_back(void);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+#include "obk_home_caption.h"   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+#include "obk_home_idle.h"   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
 static const ui_face_t *const s_faces[] = {
     &ui_face_orb,
     &ui_face_spectrum,
+#if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
+    &ui_face_obk_home,   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
 };
 #define FACE_COUNT (sizeof(s_faces) / sizeof(s_faces[0]))
 
@@ -694,6 +707,15 @@ static void set_frame_period(void)
                           : s_ring_shown               ? RING_FRAME_MS
                           : s_sw_shown                 ? (sw_running() ? RING_FRAME_MS : SLEEP_FRAME_MS)
                                                        : FRAME_MS;
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+    if (s_clock_shown && s_stopped && !s_display_off && s_face == &ui_face_obk_home) {   /* openbot-puck hook */
+        if (set != CONFIG_OPENBOT_HOME_IDLE_FRAME_MS) {   /* openbot-puck hook */
+            set = CONFIG_OPENBOT_HOME_IDLE_FRAME_MS;   /* openbot-puck hook */
+            lv_timer_set_period(s_frame_timer, set);   /* openbot-puck hook */
+        }   /* openbot-puck hook */
+        return;   /* openbot-puck hook */
+    }   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     if (want != set) {
         set = want;
         lv_timer_set_period(s_frame_timer, want);
@@ -1927,6 +1949,9 @@ static void paint_stopwatch(uint32_t now)
     controls_stopwatch_get(&sw);
     const int pressed = (s_sw_pressed >= 0 && now - s_sw_pressed_ms < SW_PRESSED_MS) ? s_sw_pressed
                                                                                      : -1;
+#if CONFIG_OPENBOT_HOME_STOPWATCH   /* openbot-puck hook */
+    if (s_face != &ui_face_obk_home || !obk_home_sw_frame(&st, &sw, pressed))   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     ui_clock_stopwatch_frame(&st, &sw, pressed);
 }
 
@@ -1982,6 +2007,9 @@ static void paint_clock(uint32_t now)
     }
 #endif
 
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+    if (s_face != &ui_face_obk_home || !obk_home_idle_frame(&st))   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     ui_clock_frame(&st);
 
 #if CONFIG_UI_CLOCK_PREVIEW
@@ -2013,6 +2041,9 @@ static void paint_clock(uint32_t now)
  */
 static void update_status_shown(void)
 {
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+    if (obk_home_caption_centre(status_label, s_arc_text)) return;   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
     const bool hide_status = s_arc_drawn;
     if (hide_status != lv_obj_has_flag(status_label, LV_OBJ_FLAG_HIDDEN)) {
         if (hide_status) {
@@ -3190,6 +3221,17 @@ static void frame_timer_cb(lv_timer_t *timer)
         }
         s_panel_shown = panel;
         s_clock_shown = clock;
+#if CONFIG_OPENBOT_HOME_IDLE_CLOCK   /* openbot-puck hook */
+        obk_home_idle_owner(clock, was_taken);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_STOPWATCH   /* openbot-puck hook */
+        obk_home_sw_owner(sw_up, clock);   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
+#if CONFIG_OPENBOT_HOME_FIELD   /* openbot-puck hook */
+        if (was_taken && !panel && !clock && !ring_up && !sw_up && !echo_up) {   /* openbot-puck hook */
+            obk_home_canvas_back();   /* openbot-puck hook */
+        }   /* openbot-puck hook */
+#endif   /* openbot-puck hook */
         s_sw_up = sw_up;
         s_echo_up = echo_up;
         if (ring_up != s_ring_shown) {

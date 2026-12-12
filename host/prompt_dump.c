@@ -28,6 +28,11 @@ static const voice_t *s_voice = &s_hannah;
 
 const char *agent_name_get(void) { return "Grammer"; }
 
+/* openbot-puck hook: the saved person's name, "" until --user-known. */
+static const char *s_user = ""; /* openbot-puck hook */
+const char *obk_user_get(void); /* openbot-puck hook */
+const char *obk_user_get(void) { return s_user; } /* openbot-puck hook */
+
 const voice_t *voices_find(const char *name) { (void)name; return s_voice; }
 const char *voices_current_model(void) { return s_voice->model; }
 
@@ -64,6 +69,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--resumed") == 0) {
             resumed = 1;
+        } else if (strcmp(argv[i], "--user-known") == 0) { /* openbot-puck hook */
+            s_user = "Alex"; /* openbot-puck hook */
         } else if (strcmp(argv[i], "--spanish") == 0) {
             /* A non-English voice, to see the {{language}} line land. */
             s_voice = &s_carmen;

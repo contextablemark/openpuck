@@ -312,6 +312,10 @@ int audio_io_get_mic_gain(void);
 int audio_io_get_vad_peak(void);
 
 void audio_io_stats(uint32_t *played, uint32_t *dropped, uint32_t *captured);
+#if CONFIG_OPENBOT_HOME_SPEAK_CAPTION   /* openbot-puck hook */
+size_t audio_io_ring_fill(void);   /* openbot-puck hook: bytes still in the playback ring */
+bool audio_io_playback_muted(void);   /* openbot-puck hook: an interrupted turn's audio is being dropped */
+#endif   /* openbot-puck hook */
 
 /*
  * Capture blocks withheld from the uplink by the post-AEC VAD while the agent

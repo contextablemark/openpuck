@@ -341,6 +341,16 @@ minute 53 seconds."). "Reset" said aloud pauses a running one first.
 `main/stopwatch.c` is the arithmetic, checked by `host/alarms.sh`; `controls.c`
 keeps the one instance, behind a lock, since voice and touch both drive it.
 
+**With the openbot_home face** (`OPENBOT_HOME_STOPWATCH`, on by default), the
+screen is drawn in the face's dot rings instead of the orb: running, they turn
+at a session's speed and give a beat each second, a pulse like the speaking
+animation's that settles in about a quarter of a second; paused or ready they
+ease to a stop and dim to the idle clock's level. The time, the line under it and
+the two buttons are as above, in the caption's colour; of the status row only
+the low-battery mark is kept. Swiping between the clock and the stopwatch, the
+rings carry on without a redraw. `main/face_obk_home.c` and
+`main/obk_home_idle.c` draw it, checked by `host/obk_home.sh`.
+
 ## The tools
 
 The schemas are constant JSON in flash, one raw cJSON node each, and none of the

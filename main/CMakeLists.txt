@@ -19,6 +19,7 @@ else()
     message(FATAL_ERROR "No board for IDF target ${target}. See main/board.h.")
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/openbot.cmake)  # openbot-puck hook
 idf_component_register(
     SRCS
         main.c
@@ -65,6 +66,7 @@ idf_component_register(
         net_probe.c
         wifi_wedge.c
         ${panel_fonts}
+        ${OPENBOT_SRCS}  # openbot-puck hook
     INCLUDE_DIRS .
     # Flash rodata, no RAM until something reads it. Editing any of these
     # rebuilds, so a page or prompt change is a normal edit-and-flash.
@@ -92,6 +94,7 @@ idf_component_register(
         prompt/full-duplex.md
         prompt/boundaries.md
         prompt/session.md
+        ${OPENBOT_EMBED}  # openbot-puck hook
     REQUIRES
         esp_wifi
         esp_event
@@ -102,6 +105,7 @@ idf_component_register(
         lwip
         mbedtls
         json
+        esp_http_client  # openbot-puck hook
         esp_codec_dev
         ${board_bsp}
         lvgl__lvgl
