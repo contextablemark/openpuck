@@ -15,3 +15,6 @@ agent-edge-host-header-404.md
 
 # Python bytecode from the host tools
 __pycache__/
+
+# Soak-run output (summaries and raw logs) -- kept local; results are written up in Notion
+spike/
